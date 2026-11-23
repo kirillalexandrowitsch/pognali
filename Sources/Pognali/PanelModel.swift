@@ -24,7 +24,11 @@ final class PanelModel: ObservableObject {
     }
     @Published var permissionNeeded = false
     @Published var manualSelectionAvailable = false
+    @Published var usingManualSelection = false
+    @Published var fenImportAvailable = false
 
     var requestPermission: () -> Void = {}
     var selectBoard: () -> Void = {}
+    var resumeAutomaticDetection: () -> Void = {}
+    var pastePosition: () -> Void = {}
 }
