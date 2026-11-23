@@ -182,7 +182,6 @@ final class AnalysisCoordinator {
         }
 
         if region?.displayID != reading.region.displayID {
-            model.displayName = displayName(reading.region.displayID)
             if panel.panel.screen?.displayID != reading.region.displayID ||
                 panel.panel.frame.intersects(screen.rect(for: reading.region)) {
                 panel.placeBesideBoard(screen.rect(for: reading.region), on: screen)
@@ -389,12 +388,5 @@ final class AnalysisCoordinator {
         if model.statusTitle != title { model.statusTitle = title }
         if model.statusDetail != detail { model.statusDetail = detail }
         if model.canAnalyze != available { model.canAnalyze = available }
-    }
-
-    private func displayName(_ id: CGDirectDisplayID) -> String {
-        if let index = NSScreen.screens.firstIndex(where: { $0.displayID == id }) {
-            return "Display \(index + 1)"
-        }
-        return "Pognali"
     }
 }
