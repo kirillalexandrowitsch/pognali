@@ -83,6 +83,7 @@ final class SharedWindowCapture: NSObject, SCContentSharingPickerObserver, SCStr
         config.minimumFrameInterval = CMTime(value: 1, timescale: 5)
         config.queueDepth = 3
         config.showsCursor = false
+        config.pixelFormat = kCVPixelFormatType_32BGRA
         config.capturesAudio = false
         config.ignoreShadowsSingleWindow = true
 
@@ -100,7 +101,7 @@ final class SharedWindowCapture: NSObject, SCContentSharingPickerObserver, SCStr
                 output = next
                 try await fresh.startCapture()
             }
-            logger.info("Started user-approved window capture")
+            logger.info("Started user-approved window capture for window ID \(window.windowID, privacy: .public)")
             completeSelection(nil)
         } catch {
             stopCurrentStream()

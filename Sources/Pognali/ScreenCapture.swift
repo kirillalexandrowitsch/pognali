@@ -1,6 +1,7 @@
 import ChessCore
 import CoreGraphics
 import ScreenCaptureKit
+import OSLog
 
 struct ScreenRegion: Equatable, Sendable {
     let displayID: CGDirectDisplayID
@@ -14,6 +15,8 @@ struct ScreenReading: Sendable {
 
 actor ScreenCapture {
     private let vision = BoardVision()
+    private let logger = Logger(subsystem: "io.github.kirillalexandrowitsch.pognali", category: "recognition")
+    private var lastWindowReading = ""
     private var sources: SCShareableContent?
     private var expires = Date.distantPast
     private let longEdge = 1600.0
@@ -51,18 +54,24 @@ actor ScreenCapture {
         let windows = CGWindowListCopyWindowInfo(.optionIncludingWindow, frame.windowID)
             as? [[String: Any]]
         guard let window = windows?.first,
-              window[kCGWindowIsOnscreen as String] as? Bool == true,
+              window[kCGWindowIsOnscreen as String] as? Bool != false,
               let bounds = window[kCGWindowBounds as String] as? NSDictionary,
               let windowRect = CGRect(dictionaryRepresentation: bounds as CFDictionary),
               let raster = Raster(image: frame.image),
-              windowRect.width > 0, windowRect.height > 0 else { return nil }
+              windowRect.width > 0, windowRect.height > 0 else {
+            noteWindowReading("Selected window does not have a visible frame")
+            return nil
+        }
 
         let imageRect = CGRect(x: 0, y: 0, width: raster.width, height: raster.height)
         let manualRect = manual.map {
             let onScreen = CaptureGeometry.project($0.normalized, into: CGDisplayBounds($0.displayID))
             return CaptureGeometry.project(CaptureGeometry.normalize(onScreen, in: windowRect), into: imageRect)
         }
-        guard let geometry = vision.findBoard(in: raster, manual: manualRect) else { return nil }
+        guard let geometry = vision.findBoard(in: raster, manual: manualRect) else {
+            noteWindowReading("No board grid in window frame \(raster.width)x\(raster.height)")
+            return nil
+        }
         let onScreen = CaptureGeometry.project(CaptureGeometry.normalize(geometry.rect, in: imageRect),
                                                into: windowRect)
         var count: UInt32 = 0
@@ -71,10 +80,21 @@ actor ScreenCapture {
         guard CGGetDisplaysWithRect(onScreen, count, &displays, &count) == .success,
               let displayID = displays.prefix(Int(count)).first(where: {
                   CGDisplayBounds($0).insetBy(dx: -2, dy: -2).contains(onScreen)
-              }) else { return nil }
+              }) else {
+            noteWindowReading("Board grid is outside a single display")
+            return nil
+        }
         let region = ScreenRegion(displayID: displayID,
                                   normalized: CaptureGeometry.normalize(onScreen, in: CGDisplayBounds(displayID)))
-        return ScreenReading(region: region, board: vision.recognize(in: raster, geometry: geometry))
+        let board = vision.recognize(in: raster, geometry: geometry)
+        noteWindowReading(board == nil ? "Board grid found; pieces are uncertain" : "Board and pieces recognized")
+        return ScreenReading(region: region, board: board)
+    }
+
+    private func noteWindowReading(_ message: String) {
+        guard message != lastWindowReading else { return }
+        lastWindowReading = message
+        logger.info("\(message, privacy: .public)")
     }
 
     private func availableSources() async throws -> SCShareableContent {

@@ -72,7 +72,12 @@ final class PanelView: NSView {
         fen.isHidden = !model.fenImportAvailable
         manual.isHidden = !model.manualSelectionAvailable
         automatic.isHidden = !model.manualSelectionAvailable || !model.usingManualSelection
-        changeWindow.isHidden = !model.sharedWindowActive
+        if #available(macOS 15.2, *) {
+            changeWindow.isHidden = !model.manualSelectionAvailable
+            changeWindow.title = model.sharedWindowActive ? "Сменить окно захвата" : "Выбрать окно захвата"
+        } else {
+            changeWindow.isHidden = true
+        }
         advanced?.isHidden = fen.isHidden && manual.isHidden && automatic.isHidden && changeWindow.isHidden
     }
 
