@@ -23,7 +23,6 @@ final class PanelModel: ObservableObject {
         didSet { UserDefaults.standard.set(transparency, forKey: "panelTransparency") }
     }
     @Published var permissionNeeded = false
-    @Published var sharedWindowActive = false
     @Published var manualSelectionAvailable = false
     @Published var usingManualSelection = false
     @Published var fenImportAvailable = false
