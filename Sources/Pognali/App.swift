@@ -54,6 +54,7 @@ final class PanelController {
     private var subscriptions = Set<AnyCancellable>()
     private var lastMenuOpen = false
     private var animatingFrame = false
+    private var resizeScheduled = false
 
     init(model: PanelModel) {
         self.model = model
@@ -79,7 +80,7 @@ final class PanelController {
             }.store(in: &subscriptions)
         model.$transparency.sink { [weak panel] in panel?.alphaValue = 1 - $0 }.store(in: &subscriptions)
         model.objectWillChange.sink { [weak self] _ in
-            DispatchQueue.main.async { self?.resize() }
+            self?.scheduleResize()
         }.store(in: &subscriptions)
     }
 
@@ -99,6 +100,16 @@ final class PanelController {
             : left >= safe.minX ? left : max(safe.minX, safe.maxX - width)
         let top = max(safe.minY + panel.frame.height, min(safe.maxY, board.maxY))
         panel.setFrameTopLeftPoint(NSPoint(x: x, y: top))
+    }
+
+    private func scheduleResize() {
+        guard !resizeScheduled else { return }
+        resizeScheduled = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.resizeScheduled = false
+            self.resize()
+        }
     }
 
     private func resize() {
@@ -124,7 +135,7 @@ final class PanelController {
         }
         if animate {
             // Apply capture or settings changes arriving while AppKit resized the window.
-            DispatchQueue.main.async { [weak self] in self?.resize() }
+            scheduleResize()
         }
     }
 }

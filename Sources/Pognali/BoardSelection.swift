@@ -40,7 +40,8 @@ final class BoardSelection {
         }
         window.cancelSelection = abort
         canvas.onChange = { [weak state] box in
-            state?.canConfirm = (box?.width ?? 0) >= 180 && (box?.height ?? 0) >= 180
+            let canConfirm = (box?.width ?? 0) >= 180 && (box?.height ?? 0) >= 180
+            if let state, state.canConfirm != canConfirm { state.canConfirm = canConfirm }
         }
         canvas.onChange(canvas.selection)
 
@@ -108,7 +109,10 @@ private final class SelectionWindow: NSPanel {
 private final class SelectionCanvas: NSView {
     var selection: NSRect? {
         didSet {
-            needsDisplay = true
+            guard oldValue != selection else { return }
+            let oldArea = oldValue?.insetBy(dx: -6, dy: -6) ?? .null
+            let newArea = selection?.insetBy(dx: -6, dy: -6) ?? .null
+            setNeedsDisplay(oldArea.union(newArea).intersection(bounds))
             onChange(selection)
         }
     }
