@@ -201,6 +201,52 @@ public struct Position: Equatable, Sendable {
         return next.isInCheck(turn) ? nil : next
     }
 
+    public func continuation(_ line: [Move]) -> String {
+        var position = self
+        var tokens = [String]()
+        for (index, move) in line.prefix(5).enumerated() {
+            guard let next = position.playing(move), let piece = position.piece(at: move.from) else {
+                break
+            }
+            if position.turn == .white { tokens.append("\(position.fullmove).") }
+            if position.turn == .black && index == 0 { tokens.append("\(position.fullmove)…") }
+            tokens.append(position.notation(move, piece: piece, next: next))
+            position = next
+        }
+        return tokens.joined(separator: " ")
+    }
+
+    private func notation(_ move: Move, piece: Piece, next: Position) -> String {
+        var text = ""
+        if piece.kind == .king, abs(move.to.file - move.from.file) == 2 {
+            text = move.to.file > move.from.file ? "O-O" : "O-O-O"
+        } else {
+            let capture = self.piece(at: move.to) != nil ||
+                          (piece.kind == .pawn && move.to == enPassant)
+            if piece.kind == .pawn {
+                if capture { text = String(move.from.name.prefix(1)) }
+            } else {
+                text = piece.kind.rawValue.uppercased()
+                let alternatives = legalMoves().filter {
+                    $0.to == move.to && $0.from != move.from && self.piece(at: $0.from)?.kind == piece.kind
+                }
+                if !alternatives.isEmpty {
+                    if !alternatives.contains(where: { $0.from.file == move.from.file }) {
+                        text += String(move.from.name.prefix(1))
+                    } else if !alternatives.contains(where: { $0.from.rank == move.from.rank }) {
+                        text += String(move.from.rank + 1)
+                    } else {
+                        text += move.from.name
+                    }
+                }
+            }
+            text += (capture ? "x" : "") + move.to.name
+            if let promotion = move.promotion { text += "=" + promotion.rawValue.uppercased() }
+        }
+        if next.isInCheck(next.turn) { text += next.legalMoves().isEmpty ? "#" : "+" }
+        return text
+    }
+
     private static let knightSteps = [(1, 2), (2, 1), (2, -1), (1, -2), (-1, -2), (-2, -1), (-2, 1), (-1, 2)]
     private static let diagonals = [(1, 1), (1, -1), (-1, -1), (-1, 1)]
     private static let axes = [(1, 0), (0, 1), (-1, 0), (0, -1)]
