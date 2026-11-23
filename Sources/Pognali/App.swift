@@ -52,6 +52,8 @@ final class PanelController {
     private let model: PanelModel
     private let content: PanelView
     private var subscriptions = Set<AnyCancellable>()
+    private var lastMenuOpen = false
+    private var animatingFrame = false
 
     init(model: PanelModel) {
         self.model = model
@@ -99,17 +101,30 @@ final class PanelController {
     }
 
     private func resize() {
-        content.update()
-        let height = content.contentHeight
+        guard !animatingFrame else { return }
+        let animate = model.menuOpen != lastMenuOpen && panel.isVisible &&
+            !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        lastMenuOpen = model.menuOpen
+        let closing = animate && !model.menuOpen
+        content.update(keepMenuVisible: closing, animateDisclosure: animate)
+        let height = closing ? content.collapsedHeight : content.contentHeight
         guard height > 0 else { return }
         let fittingRect = NSRect(x: 0, y: 0, width: PanelView.width, height: height)
         let desired = panel.frameRect(forContentRect: fittingRect).size
         let oldFrame = panel.frame
-        guard abs(oldFrame.height - desired.height) > 0.5 || abs(oldFrame.width - desired.width) > 0.5 else {
-            return
+        let target = NSRect(x: oldFrame.maxX - desired.width, y: oldFrame.maxY - desired.height,
+                            width: desired.width, height: desired.height)
+        let frameChanged = abs(oldFrame.height - desired.height) > 0.5 ||
+                           abs(oldFrame.width - desired.width) > 0.5
+        if frameChanged {
+            animatingFrame = animate
+            panel.setFrame(target, display: true, animate: animate)
+            animatingFrame = false
         }
-        panel.setFrame(NSRect(x: oldFrame.maxX - desired.width, y: oldFrame.maxY - desired.height,
-                              width: desired.width, height: desired.height), display: true)
+        if animate {
+            // Apply capture or settings changes arriving while AppKit resized the window.
+            DispatchQueue.main.async { [weak self] in self?.resize() }
+        }
     }
 }
 

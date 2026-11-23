@@ -17,6 +17,27 @@ final class BoardOverlayTests: XCTestCase {
     }
 
     @MainActor
+    func testResizedSquareRendersItsBorderAndTranslucentFill() throws {
+        _ = NSApplication.shared
+        let square = BoardSquarePanel(tint: 0.42)
+        square.setFrame(NSRect(x: 0, y: 0, width: 64, height: 64), display: false)
+        let view = try XCTUnwrap(square.contentView)
+        view.layoutSubtreeIfNeeded()
+        XCTAssertEqual(view.bounds.size, NSSize(width: 64, height: 64))
+        let layer = try XCTUnwrap(view.layer)
+        let buffer = try XCTUnwrap(CGContext(data: nil, width: 64, height: 64, bitsPerComponent: 8,
+                                             bytesPerRow: 256, space: CGColorSpaceCreateDeviceRGB(),
+                                             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue |
+                                                CGBitmapInfo.byteOrder32Big.rawValue))
+        // AppKit flushes the backing layer at display time.
+        view.displayIfNeeded()
+        layer.render(in: buffer)
+        let pixels = try XCTUnwrap(buffer.data).assumingMemoryBound(to: UInt8.self)
+        XCTAssertEqual(pixels[(32 * 64 + 1) * 4 + 3], 255)
+        XCTAssertEqual(Double(pixels[(32 * 64 + 32) * 4 + 3]) / 255, 0.42, accuracy: 0.015)
+    }
+
+    @MainActor
     func testSquarePanelPaintsABlackBorderWithoutInterceptingBoardClicks() throws {
         _ = NSApplication.shared
         let square = BoardSquarePanel(tint: 0.42)

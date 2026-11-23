@@ -11,4 +11,5 @@ extension NSWindow {
 final class AssistantPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
+    override func animationResizeTime(_ newFrame: NSRect) -> TimeInterval { 0.19 }
 }
