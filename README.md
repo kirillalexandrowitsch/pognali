@@ -24,7 +24,7 @@ Install Xcode or compatible Xcode Command Line Tools with Swift 5.10 or later.
     ./scripts/build-app.sh
     open dist/Pognali.app
 
-The script downloads the official Stockfish 19 release, verifies its SHA-256 checksum, and builds a locally signed bundle for Apple Silicon. The app includes Stockfish's license and a link to the corresponding source in **Contents/Resources/Stockfish**.
+The script downloads the official Stockfish 19 release, verifies its SHA-256 checksum, extracts the arm64 slice, and packages the app for Apple Silicon with an ad hoc signature. The app includes Stockfish's license and a link to the corresponding source in **Contents/Resources/Stockfish**.
 
 ## Tests
 
@@ -34,3 +34,5 @@ The script downloads the official Stockfish 19 release, verifies its SHA-256 che
 The first command tests board geometry, move rules, and parsing engine output. The second also confirms that Stockfish starts analysis for a new position and discards results from an interrupted search.
 
 Recognition tests use crops of the Chess.com analysis board with the green theme and Neo pieces. The sequence skips a frame between 1. e4 and 1… e5 and ends with the same position on a flipped board at a different scale. These tests run without a browser or Chess.com account.
+
+To profile locally, record a session in Instruments and select subsystem `io.github.kirillalexandrowitsch.pognali` and category `performance`. Signposts measure capture, recognition, and the time from the first detected position to the hint. They record only technical measurements.
