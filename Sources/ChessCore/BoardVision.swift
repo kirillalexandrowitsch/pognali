@@ -1,4 +1,5 @@
 import CoreGraphics
+import Darwin
 
 public struct Raster: Sendable {
     public let width: Int
@@ -8,16 +9,37 @@ public struct Raster: Sendable {
     public init?(image: CGImage) {
         width = image.width
         height = image.height
-        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
-              let context = CGContext(data: nil, width: width, height: height,
-                                     bitsPerComponent: 8, bytesPerRow: width * 4, space: space,
-                                     bitmapInfo: CGBitmapInfo.byteOrder32Big.rawValue |
-                                                CGImageAlphaInfo.premultipliedLast.rawValue)
-        else { return nil }
-        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
-        guard let data = context.data else { return nil }
-        pixels = Array(UnsafeBufferPointer(start: data.assumingMemoryBound(to: UInt8.self),
-                                           count: width * height * 4))
+        let width = image.width, height = image.height
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
+        var buffer = [UInt8](repeating: 0, count: width * height * 4)
+        let drawn = buffer.withUnsafeMutableBytes { bytes in
+            guard let context = CGContext(data: bytes.baseAddress, width: width, height: height,
+                                          bitsPerComponent: 8, bytesPerRow: width * 4, space: space,
+                                          bitmapInfo: CGBitmapInfo.byteOrder32Big.rawValue |
+                                                     CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+            context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+            return true
+        }
+        guard drawn else { return nil }
+        pixels = buffer
+    }
+
+    public func hasSamePixels(as previous: Raster, in area: CGRect) -> Bool {
+        guard width == previous.width, height == previous.height else { return false }
+        let bounds = area.integral.intersection(CGRect(x: 0, y: 0, width: width, height: height))
+        guard !bounds.isEmpty else { return false }
+        let firstColumn = Int(bounds.minX) * 4
+        let rowBytes = Int(bounds.width) * 4
+        let stride = width * 4
+        return pixels.withUnsafeBufferPointer { current in
+            previous.pixels.withUnsafeBufferPointer { prior in
+                guard let current = current.baseAddress, let prior = prior.baseAddress else { return false }
+                return (Int(bounds.minY)..<Int(bounds.maxY)).allSatisfy { row in
+                    let offset = row * stride + firstColumn
+                    return memcmp(current + offset, prior + offset, rowBytes) == 0
+                }
+            }
+        }
     }
 
     private func color(_ x: Int, _ y: Int) -> (Int, Int, Int) {
@@ -225,12 +247,22 @@ public struct BoardVision: Sendable {
                 if best == nil || rank > best!.1 { best = (geometry, rank) }
             }
         }
-        return best.map { geometry, _ in BoardGeometry(rect: refineOuterEdges(of: geometry.rect, in: raster)) }
+        return best.map { geometry, _ in
+            BoardGeometry(rect: refineOuterEdges(of: geometry.rect, in: raster) ?? geometry.rect)
+        }
     }
 
-    private func refineOuterEdges(of rect: CGRect, in raster: Raster) -> CGRect {
+    public func verifyBoard(_ previous: BoardGeometry, in raster: Raster) -> BoardGeometry? {
+        let bounds = CGRect(x: 0, y: 0, width: raster.width, height: raster.height)
+        guard bounds.contains(previous.rect),
+              let adjusted = refineOuterEdges(of: previous.rect, in: raster, requireEvidence: true) else { return nil }
+        let geometry = BoardGeometry(rect: adjusted)
+        return gridScore(geometry, in: raster) >= 55 ? geometry : nil
+    }
+
+    private func refineOuterEdges(of rect: CGRect, in raster: Raster, requireEvidence: Bool = false) -> CGRect? {
         // The inner transitions locate the grid. The outer tile edges correct drift from sampling it.
-        func edge(near estimate: Double, horizontal: Bool, leading: Bool) -> Double {
+        func edge(near estimate: Double, horizontal: Bool, leading: Bool) -> Double? {
             let length = horizontal ? raster.width : raster.height
             let crossStart = horizontal ? rect.minY : rect.minX
             let crossSize = horizontal ? rect.height : rect.width
@@ -238,7 +270,7 @@ public struct BoardVision: Sendable {
             let center = Int(estimate.rounded())
             let samplesPerCell = 3
             let sampleCount = 8 * samplesPerCell
-            var best = estimate
+            var best: Double? = requireEvidence ? nil : estimate
             var bestVotes = sampleCount / 2 - 1
 
             func tile(_ axis: Int, at cross: Int) -> UInt8 {
@@ -247,13 +279,14 @@ public struct BoardVision: Sendable {
 
             for offset in [0, -1, 1, -2, 2, -3, 3] {
                 let boundary = center + offset
-                guard boundary > 0, boundary < length else { continue }
+                guard (0...length).contains(boundary), leading ? boundary < length : boundary > 0 else { continue }
                 let inner = leading ? boundary : boundary - 1
                 let outer = leading ? boundary - 1 : boundary
                 let votes = (0..<sampleCount).reduce(0) { count, sample in
                     let cross = Int(crossStart + (Double(sample) + 0.5) * crossSize / Double(sampleCount))
                     let expected = UInt8((sample / samplesPerCell + edgeTile) % 2 + 1)
-                    return count + (tile(inner, at: cross) == expected && tile(outer, at: cross) == 0 ? 1 : 0)
+                    let outsideIsClear = !(0..<length).contains(outer) || tile(outer, at: cross) == 0
+                    return count + (tile(inner, at: cross) == expected && outsideIsClear ? 1 : 0)
                 }
                 if votes > bestVotes {
                     best = Double(boundary)
@@ -263,10 +296,10 @@ public struct BoardVision: Sendable {
             return best
         }
 
-        let left = edge(near: rect.minX, horizontal: true, leading: true)
-        let right = edge(near: rect.maxX, horizontal: true, leading: false)
-        let top = edge(near: rect.minY, horizontal: false, leading: true)
-        let bottom = edge(near: rect.maxY, horizontal: false, leading: false)
+        guard let left = edge(near: rect.minX, horizontal: true, leading: true),
+              let right = edge(near: rect.maxX, horizontal: true, leading: false),
+              let top = edge(near: rect.minY, horizontal: false, leading: true),
+              let bottom = edge(near: rect.maxY, horizontal: false, leading: false) else { return nil }
         return CGRect(x: left, y: top, width: right - left, height: bottom - top)
     }
 

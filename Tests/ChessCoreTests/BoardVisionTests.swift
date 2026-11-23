@@ -27,6 +27,20 @@ final class BoardVisionTests: XCTestCase {
         XCTAssertEqual(found.rect, CGRect(x: 107, y: 43, width: 341, height: 341))
     }
 
+    func testKnownBoardRectFollowsSmallMovesAndRejectsLargerOnes() throws {
+        let vision = BoardVision()
+        let original = try makeRaster(drawBoard: true)
+        let geometry = try XCTUnwrap(vision.findBoard(in: original))
+        let shifted = try makeRaster(drawBoard: true, offsetX: 2)
+        XCTAssertEqual(vision.verifyBoard(geometry, in: shifted)?.rect, geometry.rect.offsetBy(dx: 2, dy: 0))
+        XCTAssertFalse(original.hasSamePixels(as: shifted, in: geometry.rect))
+
+        let moved = try makeRaster(drawBoard: true, offsetX: 14)
+        XCTAssertNil(vision.verifyBoard(geometry, in: moved))
+        XCTAssertEqual(vision.findBoard(in: moved)?.rect, geometry.rect.offsetBy(dx: 14, dy: 0))
+        XCTAssertTrue(original.hasSamePixels(as: moved, in: CGRect(x: 0, y: 0, width: 90, height: 422)))
+    }
+
     func testDetectsBothLastMoveHighlightColors() throws {
         let marks = [24, 27]
         let raster = try makeRaster(drawBoard: true, highlighted: marks, occluded: 27)
@@ -53,7 +67,7 @@ final class BoardVisionTests: XCTestCase {
     }
 
     private func makeRaster(drawBoard: Bool, highlighted: [Int] = [], occluded: Int? = nil,
-                            eightOn: Side? = nil, boardSide: Int = 336) throws -> Raster {
+                            eightOn: Side? = nil, boardSide: Int = 336, offsetX: Int = 0) throws -> Raster {
         let color = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
         let context = try XCTUnwrap(CGContext(data: nil, width: 550, height: 422, bitsPerComponent: 8,
                                              bytesPerRow: 550 * 4, space: color,
@@ -77,7 +91,7 @@ final class BoardVisionTests: XCTestCase {
                     } else {
                         context.setFillColor(red: 115/255, green: 149/255, blue: 82/255, alpha: 1)
                     }
-                    context.fill(CGRect(x: 107 + edges[col], y: bottom + edges[7 - row],
+                    context.fill(CGRect(x: 107 + offsetX + edges[col], y: bottom + edges[7 - row],
                                         width: edges[col + 1] - edges[col], height: edges[8 - row] - edges[7 - row]))
                 }
             }

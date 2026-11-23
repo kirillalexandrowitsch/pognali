@@ -21,6 +21,7 @@ final class SharedWindowCapture: NSObject, SCContentSharingPickerObserver, SCStr
     private var stream: SCStream?
     private var output: WindowFrameOutput?
     private var selectionPaused = false
+    var onUpdate: () -> Void = {}
 
     private(set) var isPreparing = false
     private(set) var message: String?
@@ -48,6 +49,7 @@ final class SharedWindowCapture: NSObject, SCContentSharingPickerObserver, SCStr
         isPreparing = true
         selectionPaused = true
         message = nil
+        onUpdate()
         if let stream {
             picker.setConfiguration(config, for: stream)
             picker.present(for: stream, using: .window)
@@ -98,7 +100,12 @@ final class SharedWindowCapture: NSObject, SCContentSharingPickerObserver, SCStr
         config.capturesAudio = false
         config.ignoreShadowsSingleWindow = true
 
-        let next = WindowFrameOutput(windowID: window.windowID)
+        let next = WindowFrameOutput(windowID: window.windowID) { [weak self] id in
+            Task { @MainActor in
+                guard let self, self.output?.streamID == id else { return }
+                self.onUpdate()
+            }
+        }
         do {
             if let existing, stream === existing, let output {
                 try existing.removeStreamOutput(output, type: .screen)
@@ -112,6 +119,7 @@ final class SharedWindowCapture: NSObject, SCContentSharingPickerObserver, SCStr
                 output = next
                 try await fresh.startCapture()
             }
+            guard output === next else { return }
             logger.info("Started user-approved window capture for window ID \(window.windowID, privacy: .public)")
             completeSelection(nil)
         } catch {
@@ -125,6 +133,7 @@ final class SharedWindowCapture: NSObject, SCContentSharingPickerObserver, SCStr
         self.message = message
         isPreparing = false
         selectionPaused = false
+        onUpdate()
     }
 
     private func stopCurrentStream() {
@@ -167,10 +176,12 @@ private final class WindowFrameOutput: NSObject, SCStreamOutput, @unchecked Send
     private let lock = NSLock()
     private var frame: SharedWindowFrame?
     private let windowID: CGWindowID
-    private let streamID = UUID()
+    let streamID = UUID()
+    private let onUpdate: @Sendable (UUID) -> Void
 
-    init(windowID: CGWindowID) {
+    init(windowID: CGWindowID, onUpdate: @escaping @Sendable (UUID) -> Void) {
         self.windowID = windowID
+        self.onUpdate = onUpdate
     }
 
     func latest() -> SharedWindowFrame? {
@@ -187,16 +198,22 @@ private final class WindowFrameOutput: NSObject, SCStreamOutput, @unchecked Send
         let evidence = CaptureSample()
         if status == .idle {
             // ScreenCaptureKit has independently confirmed the previous image is unchanged.
-            lock.withLock {
-                if let frame {
-                    self.frame = SharedWindowFrame(image: frame.image, windowID: windowID, geometry: frame.geometry,
-                                                   streamID: streamID, imageID: frame.imageID, sample: evidence)
-                }
+            let firstIdle = lock.withLock {
+                guard let frame else { return false }
+                self.frame = SharedWindowFrame(image: frame.image, windowID: windowID, geometry: frame.geometry,
+                                               streamID: streamID, imageID: frame.imageID, sample: evidence)
+                return frame.imageID == frame.sample.id
             }
+            if firstIdle { onUpdate(streamID) }
             return
         }
         guard status == .complete || status == .started else {
-            lock.withLock { frame = nil }
+            let hadFrame = lock.withLock {
+                let hadFrame = frame != nil
+                frame = nil
+                return hadFrame
+            }
+            if hadFrame { onUpdate(streamID) }
             return
         }
         guard let buffer = sample.imageBuffer else { return }
@@ -221,5 +238,6 @@ private final class WindowFrameOutput: NSObject, SCStreamOutput, @unchecked Send
             frame = SharedWindowFrame(image: captured, windowID: windowID, geometry: geometry,
                                       streamID: streamID, imageID: evidence.id, sample: evidence)
         }
+        onUpdate(streamID)
     }
 }
