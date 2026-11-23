@@ -6,6 +6,7 @@ import OSLog
 struct ScreenRegion: Equatable, Sendable {
     let displayID: CGDirectDisplayID
     let normalized: CGRect
+    var coverageMargin: CGSize = .zero
 }
 
 struct ScreenReading: Sendable {
@@ -59,8 +60,8 @@ actor ScreenCapture {
             noteWindowReading("Selected window does not have a visible frame")
             return nil
         }
-        let windowRect = window.bounds
-        let imageRect = CGRect(x: 0, y: 0, width: raster.width, height: raster.height)
+        guard let windowRect = frame.geometry.screenBounds(for: window.bounds) else { return nil }
+        let imageRect = frame.geometry.contentInRaster
         let manualRect = manual.map {
             let onScreen = CaptureGeometry.project($0.normalized, into: CGDisplayBounds($0.displayID))
             return CaptureGeometry.project(CaptureGeometry.normalize(onScreen, in: windowRect), into: imageRect)
@@ -86,7 +87,8 @@ actor ScreenCapture {
             return nil
         }
         let region = ScreenRegion(displayID: displayID,
-                                  normalized: CaptureGeometry.normalize(onScreen, in: CGDisplayBounds(displayID)))
+                                  normalized: CaptureGeometry.normalize(onScreen, in: CGDisplayBounds(displayID)),
+                                  coverageMargin: frame.geometry.coverageMargin(in: windowRect))
         let board = vision.recognize(in: raster, geometry: geometry)
         noteWindowReading(board == nil ? "Board grid found; pieces are uncertain" : "Board and pieces recognized")
         return ScreenReading(region: region, board: board, window: window)
