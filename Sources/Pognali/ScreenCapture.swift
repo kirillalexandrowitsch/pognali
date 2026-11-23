@@ -17,7 +17,10 @@ struct ScreenReading: Sendable {
 }
 
 actor ScreenCapture {
-    private let vision = BoardVision()
+    private var windowRecognition = BoardFrameRecognition()
+    private var displayRecognition = BoardFrameRecognition()
+    private var recognizedStreamID: UUID?
+    private var recognizedDisplayID: CGDirectDisplayID?
     private let logger = Logger(subsystem: "io.github.kirillalexandrowitsch.pognali", category: "recognition")
     private var lastWindowReading = ""
     private var sources: SCShareableContent?
@@ -56,8 +59,7 @@ actor ScreenCapture {
     }
 
     func read(shared frame: SharedWindowFrame, manual: ScreenRegion?, desktop: DesktopVisibility) -> ScreenReading? {
-        guard let window = desktop.visibleWindow(id: frame.windowID),
-              let raster = Raster(image: frame.image) else {
+        guard let window = desktop.visibleWindow(id: frame.windowID) else {
             noteWindowReading("Selected window does not have a visible frame")
             return nil
         }
@@ -67,11 +69,15 @@ actor ScreenCapture {
             let onScreen = CaptureGeometry.project($0.normalized, into: CGDisplayBounds($0.displayID))
             return CaptureGeometry.project(CaptureGeometry.normalize(onScreen, in: windowRect), into: imageRect)
         }
-        guard let geometry = vision.findBoard(in: raster, manual: manualRect) else {
-            noteWindowReading("No board grid in window frame \(raster.width)x\(raster.height)")
+        if recognizedStreamID != frame.streamID {
+            windowRecognition = BoardFrameRecognition()
+            recognizedStreamID = frame.streamID
+        }
+        guard let result = windowRecognition.read(frame.image, id: frame.imageID, manual: manualRect) else {
+            noteWindowReading("No board grid in window frame \(frame.image.width)x\(frame.image.height)")
             return nil
         }
-        let onScreen = CaptureGeometry.project(CaptureGeometry.normalize(geometry.rect, in: imageRect),
+        let onScreen = CaptureGeometry.project(CaptureGeometry.normalize(result.geometry.rect, in: imageRect),
                                                into: windowRect)
         guard desktop.visibleWindow(containing: onScreen, matching: window.id) != nil else {
             noteWindowReading("Selected window is covered at the board")
@@ -90,7 +96,7 @@ actor ScreenCapture {
         let region = ScreenRegion(displayID: displayID,
                                   normalized: CaptureGeometry.normalize(onScreen, in: CGDisplayBounds(displayID)),
                                   coverageMargin: frame.geometry.coverageMargin(in: windowRect))
-        let board = vision.recognize(in: raster, geometry: geometry)
+        let board = result.board
         noteWindowReading(board == nil ? "Board grid found; pieces are uncertain" : "Board and pieces recognized")
         return ScreenReading(region: region, board: board, window: window, sample: frame.sample)
     }
@@ -121,19 +127,21 @@ actor ScreenCapture {
         config.capturesAudio = false
         let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
         let sample = CaptureSample()
-        guard let raster = Raster(image: image) else { return nil }
-
-        let width = Double(raster.width), height = Double(raster.height)
+        let width = Double(image.width), height = Double(image.height)
         let bounds = manual?.normalized
         let manualRect = bounds.map { CGRect(x: $0.minX * width, y: $0.minY * height,
                                              width: $0.width * width, height: $0.height * height) }
-        guard let geometry = vision.findBoard(in: raster, manual: manualRect) else { return nil }
-        let rect = geometry.rect
+        if recognizedDisplayID != display.displayID {
+            displayRecognition = BoardFrameRecognition()
+            recognizedDisplayID = display.displayID
+        }
+        guard let result = displayRecognition.read(image, manual: manualRect) else { return nil }
+        let rect = result.geometry.rect
         let normalized = CGRect(x: rect.minX / width, y: rect.minY / height,
                                 width: rect.width / width, height: rect.height / height)
         let onScreen = CaptureGeometry.project(normalized, into: CGDisplayBounds(display.displayID))
         guard let window = desktop.visibleWindow(containing: onScreen) else { return nil }
         return ScreenReading(region: ScreenRegion(displayID: display.displayID, normalized: normalized),
-                             board: vision.recognize(in: raster, geometry: geometry), window: window, sample: sample)
+                             board: result.board, window: window, sample: sample)
     }
 }

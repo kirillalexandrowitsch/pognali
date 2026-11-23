@@ -26,11 +26,14 @@ final class AnalysisCoordinator {
     private var current: Position?
     private var confirmation = BoardConfirmation()
     private var streamID: UUID?
+    private var checkedImageID: UUID?
     private var requestedPermission = false
     private var activeSearch: ActiveSearch?
     private var bestMove: Move?
     private var bestDepth = 0
     private var loop: Task<Void, Never>?
+    private var scanTimer: Task<Void, Never>?
+    private var scanUpdates: AsyncStream<Void>.Continuation?
     private var subscriptions = Set<AnyCancellable>()
     private var captureGeneration = 0
 
@@ -60,22 +63,35 @@ final class AnalysisCoordinator {
         engine.onLine = { [weak self] id, result in self?.received(id, result) }
         engine.onBestMove = { [weak self] id, move in self?.finished(id, move) }
         engine.onError = { [weak self] message in self?.engineFailed(message) }
+        sharedWindow.onUpdate = { [weak self] in self?.sharedCaptureUpdated() }
     }
 
     func start() {
         guard loop == nil else { return }
+        let (updates, continuation) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        scanUpdates = continuation
         loop = Task { [weak self] in
-            while !Task.isCancelled {
-                guard let self else { return }
+            for await _ in updates {
+                guard let self, !Task.isCancelled else { return }
+                self.scanTimer?.cancel()
                 let interval = await self.scan()
-                try? await Task.sleep(nanoseconds: interval)
+                guard !Task.isCancelled else { return }
+                self.scanTimer = Task {
+                    try? await Task.sleep(nanoseconds: interval)
+                    if !Task.isCancelled { continuation.yield(()) }
+                }
             }
         }
+        continuation.yield(())
     }
 
     func close() {
         loop?.cancel()
         loop = nil
+        scanTimer?.cancel()
+        scanTimer = nil
+        scanUpdates?.finish()
+        scanUpdates = nil
         selection?.close()
         selection = nil
         sharedWindow.close()
@@ -103,8 +119,16 @@ final class AnalysisCoordinator {
     private func desktopChanged() {
         captureGeneration &+= 1
         clearReading()
+        scanUpdates?.yield(())
         if !model.permissionNeeded {
             status("Find the board", "", available: false)
+        }
+    }
+
+    private func sharedCaptureUpdated() {
+        if sharedWindow.frame?.imageID != checkedImageID || confirmation.awaitingSecondSample ||
+            sourceWindow == nil || sharedWindow.isPreparing {
+            scanUpdates?.yield(())
         }
     }
 
@@ -134,6 +158,13 @@ final class AnalysisCoordinator {
         }
 
         let desktop = DesktopVisibility.current()
+        if let sharedFrame, sharedFrame.imageID == checkedImageID, !confirmation.awaitingSecondSample,
+           let sourceWindow, let region {
+            let board = CaptureGeometry.project(region.normalized, into: CGDisplayBounds(region.displayID))
+            if desktop.visibleWindow(containing: board, matching: sourceWindow.id) == sourceWindow {
+                return 240_000_000
+            }
+        }
         let generation = captureGeneration
         do {
             let regionAtStart = manualRegion
@@ -149,6 +180,7 @@ final class AnalysisCoordinator {
                   generation == captureGeneration, !sharedWindow.isPreparing,
                   (sharedFrame != nil) == sharedWindow.hasSource,
                   sharedFrame?.imageID == sharedWindow.frame?.imageID else { return 160_000_000 }
+            checkedImageID = sharedFrame?.imageID
             accept(reading, streamID: sharedFrame?.streamID)
         } catch {
             if !Task.isCancelled, selection == nil, generation == captureGeneration {
@@ -357,6 +389,7 @@ final class AnalysisCoordinator {
                   guard let self else { return }
                   self.selection = nil
                   if let region { self.setManualRegion(region) }
+                  self.scanUpdates?.yield(())
                   self.panel.panel.orderFrontRegardless()
               }) else { return }
         model.menuOpen = false
@@ -372,6 +405,7 @@ final class AnalysisCoordinator {
         model.usingManualSelection = region != nil
         model.menuOpen = false
         clearReading()
+        scanUpdates?.yield(())
     }
 
     private func pastePosition() {
