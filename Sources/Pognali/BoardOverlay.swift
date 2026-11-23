@@ -30,7 +30,8 @@ final class BoardOverlay {
         let frames = Self.frames(for: move, bottom: bottom, boardInBacking: board)
         let originRect = screen.convertRectFromBacking(frames.origin)
         let destinationRect = screen.convertRectFromBacking(frames.destination)
-        guard originRect.width >= 8 else { hide(); return }
+        guard min(originRect.width, originRect.height, destinationRect.width, destinationRect.height) >= 8
+        else { hide(); return }
         origin.show(in: originRect)
         destination.show(in: destinationRect)
     }
@@ -42,14 +43,16 @@ final class BoardOverlay {
 
     static func frames(for move: Move, bottom: Side, boardInBacking board: NSRect)
         -> (origin: NSRect, destination: NSRect) {
-        let geometry = BoardGeometry(rect: NSRect(origin: .zero, size: board.size))
-        let side = (min(board.width, board.height) / 8).rounded(.down)
+        let geometry = BoardGeometry(rect: NSRect(x: 0, y: 0, width: 1, height: 1))
 
         func frame(for square: Square) -> NSRect {
             let cell = geometry.cell(square: square, bottom: bottom)
-            return NSRect(x: (board.minX + cell.midX - side / 2).rounded(),
-                          y: (board.maxY - cell.midY - side / 2).rounded(),
-                          width: side, height: side)
+            // Snap shared grid lines to backing pixels before measuring the cell.
+            let left = (board.minX + cell.minX * board.width).rounded()
+            let right = (board.minX + cell.maxX * board.width).rounded()
+            let bottom = (board.maxY - cell.maxY * board.height).rounded()
+            let top = (board.maxY - cell.minY * board.height).rounded()
+            return NSRect(x: left, y: bottom, width: right - left, height: top - bottom)
         }
 
         return (frame(for: move.from), frame(for: move.to))

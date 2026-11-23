@@ -17,21 +17,25 @@ final class BoardOverlayTests: XCTestCase {
     }
 
     @MainActor
-    func testFramesStaySquareAndCenteredWhenBoardDimensionsAreFractional() throws {
-        let move = try XCTUnwrap(Move(uci: "e2e4"))
-        for side in [213.0, 1056.9, 1472.4, 1619.8] {
-            let board = NSRect(x: -942.3, y: 50.7, width: side, height: side - 1.8)
-            let cells = BoardGeometry(rect: NSRect(origin: .zero, size: board.size))
-            let frames = BoardOverlay.frames(for: move, bottom: .white, boardInBacking: board)
-            for (frame, square) in [(frames.origin, move.from), (frames.destination, move.to)] {
-                let cell = cells.cell(square: square, bottom: .white)
-                XCTAssertEqual(frame, frame.integral)
-                XCTAssertEqual(frame.width, frame.height)
-                XCTAssertEqual(frame.width, (board.height / 8).rounded(.down))
-                XCTAssertEqual(frame.midX, board.minX + cell.midX, accuracy: 0.5)
-                XCTAssertEqual(frame.midY, board.maxY - cell.midY, accuracy: 0.5)
-            }
-        }
+    func testFramesUseBothDimensionsAndShareTheHorizontalCellBoundary() throws {
+        let move = try XCTUnwrap(Move(uci: "e2f2"))
+        let board = NSRect(x: -942.3, y: 50.7, width: 1056.9, height: 1055.1)
+        let frames = BoardOverlay.frames(for: move, bottom: .white, boardInBacking: board)
+
+        XCTAssertEqual(frames.origin, NSRect(x: -414, y: 183, width: 132, height: 131))
+        XCTAssertEqual(frames.destination, NSRect(x: -282, y: 183, width: 132, height: 131))
+        XCTAssertEqual(frames.origin.maxX, frames.destination.minX)
+    }
+
+    @MainActor
+    func testFramesShareTheVerticalCellBoundaryWhenHeightRoundingDiffers() throws {
+        let move = try XCTUnwrap(Move(uci: "a7a8"))
+        let board = NSRect(x: 0.2, y: 0.1, width: 213, height: 214)
+        let frames = BoardOverlay.frames(for: move, bottom: .black, boardInBacking: board)
+
+        XCTAssertEqual(frames.origin, NSRect(x: 187, y: 27, width: 26, height: 27))
+        XCTAssertEqual(frames.destination, NSRect(x: 187, y: 0, width: 26, height: 27))
+        XCTAssertEqual(frames.destination.maxY, frames.origin.minY)
     }
 
     @MainActor

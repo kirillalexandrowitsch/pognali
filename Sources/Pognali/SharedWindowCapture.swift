@@ -77,9 +77,10 @@ final class SharedWindowCapture: NSObject, SCContentSharingPickerObserver, SCStr
             return
         }
         let config = SCStreamConfiguration()
-        let scale = min(1, 1600 / max(size.width, size.height))
+        let scale = CGFloat(filter.pointPixelScale) * min(1, 1600 / max(size.width, size.height))
         config.width = Int((size.width * scale).rounded())
         config.height = Int((size.height * scale).rounded())
+        config.captureResolution = .best
         config.minimumFrameInterval = CMTime(value: 1, timescale: 5)
         config.queueDepth = 3
         config.showsCursor = false

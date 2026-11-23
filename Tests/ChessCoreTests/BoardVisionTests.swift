@@ -21,6 +21,12 @@ final class BoardVisionTests: XCTestCase {
         XCTAssertEqual(geometry.cell(square: e4, bottom: .black).origin, CGPoint(x: 300, y: 300))
     }
 
+    func testFitsTheOuterEdgesOfAPixelRoundedGrid() throws {
+        let board = try makeRaster(drawBoard: true, boardSide: 341)
+        let found = try XCTUnwrap(BoardVision().findBoard(in: board))
+        XCTAssertEqual(found.rect, CGRect(x: 107, y: 43, width: 341, height: 341))
+    }
+
     func testDetectsBothLastMoveHighlightColors() throws {
         let marks = [24, 27]
         let raster = try makeRaster(drawBoard: true, highlighted: marks, occluded: 27)
@@ -47,7 +53,7 @@ final class BoardVisionTests: XCTestCase {
     }
 
     private func makeRaster(drawBoard: Bool, highlighted: [Int] = [], occluded: Int? = nil,
-                            eightOn: Side? = nil) throws -> Raster {
+                            eightOn: Side? = nil, boardSide: Int = 336) throws -> Raster {
         let color = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
         let context = try XCTUnwrap(CGContext(data: nil, width: 550, height: 422, bitsPerComponent: 8,
                                              bytesPerRow: 550 * 4, space: color,
@@ -55,6 +61,8 @@ final class BoardVisionTests: XCTestCase {
         context.setFillColor(red: 0.1, green: 0.1, blue: 0.1, alpha: 1)
         context.fill(CGRect(x: 0, y: 0, width: 550, height: 422))
         if drawBoard {
+            let edges = (0...8).map { Int((Double($0 * boardSide) / 8).rounded()) }
+            let bottom = 422 - 43 - boardSide
             for row in 0..<8 {
                 for col in 0..<8 {
                     let light = (row + col).isMultiple(of: 2)
@@ -69,7 +77,8 @@ final class BoardVisionTests: XCTestCase {
                     } else {
                         context.setFillColor(red: 115/255, green: 149/255, blue: 82/255, alpha: 1)
                     }
-                    context.fill(CGRect(x: 107 + col * 42, y: 43 + (7 - row) * 42, width: 42, height: 42))
+                    context.fill(CGRect(x: 107 + edges[col], y: bottom + edges[7 - row],
+                                        width: edges[col + 1] - edges[col], height: edges[8 - row] - edges[7 - row]))
                 }
             }
         }
