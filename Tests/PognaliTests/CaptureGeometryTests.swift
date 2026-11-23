@@ -3,6 +3,17 @@ import CoreGraphics
 import XCTest
 
 final class CaptureGeometryTests: XCTestCase {
+    func testDirtyRectsAreComparedInSurfacePixelsAndMissingEvidenceFallsBack() {
+        let frame = WindowFrameGeometry(imageSize: CGSize(width: 1000, height: 800),
+                                        contentRect: CGRect(x: 10, y: 15, width: 450, height: 350),
+                                        backingScale: 2, screenRect: nil, contentScale: 1)
+        let board = CGRect(x: 100, y: 100, width: 300, height: 300)
+        XCTAssertTrue(frame.isOutsideChanges(board, dirtyRects: [CGRect(x: 100, y: 130, width: 10, height: 10)]))
+        XCTAssertFalse(frame.isOutsideChanges(board, dirtyRects: [CGRect(x: 120, y: 130, width: 10, height: 10)]))
+        XCTAssertFalse(frame.isOutsideChanges(board, dirtyRects: []))
+        XCTAssertFalse(frame.isOutsideChanges(board, dirtyRects: [.infinite]))
+    }
+
     func testProjectsWindowPixelsIntoTheVisibleContentWithoutTheShadow() throws {
         let visible = CGRect(x: 0, y: 33, width: 1470, height: 923)
         let wholeWindow = CGRect(x: -1, y: 32, width: 1472, height: 925)

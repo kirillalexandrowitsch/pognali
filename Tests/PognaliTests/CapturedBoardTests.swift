@@ -5,6 +5,54 @@ import ImageIO
 import XCTest
 
 final class CapturedBoardTests: XCTestCase {
+    func testCroppedTrackingMatchesFullRecognitionForMovesAndRelocation() throws {
+        let start = try frame("start")
+        let afterReply = try frame("after-e4-e5")
+        let flipped = try frame("after-e4-e5-flipped")
+        var tracked = BoardFrameRecognition()
+        for (board, x, shade) in [(start, 72, 0.1), (start, 72, 0.2), (afterReply, 72, 0.1),
+                                  (afterReply, 73, 0.1), (afterReply, 218, 0.1), (flipped, 218, 0.1)] {
+            let context = try XCTUnwrap(CGContext(data: nil, width: 1200, height: 900, bitsPerComponent: 8,
+                                                 bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                                 bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            context.setFillColor(red: shade, green: 0.1, blue: 0.1, alpha: 1)
+            context.fill(CGRect(x: 0, y: 0, width: context.width, height: context.height))
+            context.draw(board, in: CGRect(x: x, y: 45, width: board.width, height: board.height))
+            let image = try XCTUnwrap(context.makeImage())
+            var fresh = BoardFrameRecognition()
+            let expected = try XCTUnwrap(fresh.read(image, manual: nil)?.board)
+            let actual = try XCTUnwrap(tracked.read(image, id: UUID(), manual: nil)?.board)
+            XCTAssertEqual(actual.geometry.rect.minX, expected.geometry.rect.minX, accuracy: 1)
+            XCTAssertEqual(actual.geometry.rect.minY, expected.geometry.rect.minY, accuracy: 1)
+            XCTAssertEqual(actual.geometry.rect.width, expected.geometry.rect.width, accuracy: 1)
+            XCTAssertEqual(actual.position(bottom: .white), expected.position(bottom: .white))
+            XCTAssertEqual(actual.turnHint, expected.turnHint)
+            XCTAssertEqual(actual.labeledBottom, expected.labeledBottom)
+        }
+    }
+
+    func testIdleDoesNotReviveInvalidatedFrame() throws {
+        let image = try frame("start")
+        let initial = CaptureSample(capturedAt: .now.advanced(by: .milliseconds(-50)))
+        var history = WindowFrameHistory()
+        let continuityID = history.continuityID
+        history.frame = SharedWindowFrame(image: image, windowID: 1,
+                                          geometry: WindowFrameGeometry(imageSize: CGSize(width: image.width,
+                                                                                          height: image.height),
+                                                                        contentRect: nil, backingScale: 1,
+                                                                        screenRect: nil, contentScale: 1),
+                                          streamID: UUID(), continuityID: continuityID, imageID: initial.id,
+                                          sample: initial)
+        let idle = CaptureSample()
+        XCTAssertTrue(history.repeatImage(at: idle))
+        XCTAssertEqual(history.frame?.imageID, initial.id)
+        XCTAssertEqual(history.frame?.sample, idle)
+        XCTAssertTrue(history.invalidate())
+        XCTAssertFalse(history.repeatImage(at: CaptureSample()))
+        XCTAssertNil(history.frame)
+        XCTAssertNotEqual(history.continuityID, continuityID)
+    }
+
     func testTracksTwoMissedPliesThenFollowsAFlippedAndResizedBoard() throws {
         let start = try frame("start")
         let afterReply = try frame("after-e4-e5")

@@ -48,6 +48,10 @@ struct DesktopVisibility: Sendable {
         foreground == owner || foreground == assistant
     }
 
+    func hasPossibleSource(on display: CGRect) -> Bool {
+        windows.contains { $0.owner != assistant && isForeground($0.owner) && $0.bounds.intersects(display) }
+    }
+
     func visibleWindow(id: CGWindowID) -> DesktopWindow? {
         windows.first { $0.id == id && $0.owner != assistant && isForeground($0.owner) }
     }
