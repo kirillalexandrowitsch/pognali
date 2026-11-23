@@ -224,7 +224,49 @@ public struct BoardVision: Sendable {
                 if best == nil || rank > best!.1 { best = (geometry, rank) }
             }
         }
-        return best?.0
+        return best.map { geometry, _ in BoardGeometry(rect: refineOuterEdges(of: geometry.rect, in: raster)) }
+    }
+
+    private func refineOuterEdges(of rect: CGRect, in raster: Raster) -> CGRect {
+        // The inner transitions locate the grid. The outer tile edges correct drift from sampling it.
+        func edge(near estimate: Double, horizontal: Bool, leading: Bool) -> Double {
+            let length = horizontal ? raster.width : raster.height
+            let crossStart = horizontal ? rect.minY : rect.minX
+            let crossSize = horizontal ? rect.height : rect.width
+            let edgeTile = leading ? 0 : 7
+            let center = Int(estimate.rounded())
+            let samplesPerCell = 3
+            let sampleCount = 8 * samplesPerCell
+            var best = estimate
+            var bestVotes = sampleCount / 2 - 1
+
+            func tile(_ axis: Int, at cross: Int) -> UInt8 {
+                horizontal ? raster.tileColor(axis, cross) : raster.tileColor(cross, axis)
+            }
+
+            for offset in [0, -1, 1, -2, 2, -3, 3] {
+                let boundary = center + offset
+                guard boundary > 0, boundary < length else { continue }
+                let inner = leading ? boundary : boundary - 1
+                let outer = leading ? boundary - 1 : boundary
+                let votes = (0..<sampleCount).reduce(0) { count, sample in
+                    let cross = Int(crossStart + (Double(sample) + 0.5) * crossSize / Double(sampleCount))
+                    let expected = UInt8((sample / samplesPerCell + edgeTile) % 2 + 1)
+                    return count + (tile(inner, at: cross) == expected && tile(outer, at: cross) == 0 ? 1 : 0)
+                }
+                if votes > bestVotes {
+                    best = Double(boundary)
+                    bestVotes = votes
+                }
+            }
+            return best
+        }
+
+        let left = edge(near: rect.minX, horizontal: true, leading: true)
+        let right = edge(near: rect.maxX, horizontal: true, leading: false)
+        let top = edge(near: rect.minY, horizontal: false, leading: true)
+        let bottom = edge(near: rect.maxY, horizontal: false, leading: false)
+        return CGRect(x: left, y: top, width: right - left, height: bottom - top)
     }
 
     public func recognize(in raster: Raster, geometry: BoardGeometry) -> ObservedBoard? {

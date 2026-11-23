@@ -108,13 +108,14 @@ actor ScreenCapture {
 
     private func read(display: SCDisplay, excluding apps: [SCRunningApplication],
                       manual: ScreenRegion?, desktop: DesktopVisibility) async throws -> ScreenReading? {
+        let filter = SCContentFilter(display: display, excludingApplications: apps, exceptingWindows: [])
         let config = SCStreamConfiguration()
-        let scale = min(1, longEdge / Double(max(display.width, display.height)))
+        let scale = Double(filter.pointPixelScale) * min(1, longEdge / Double(max(display.width, display.height)))
         config.width = max(1, Int((Double(display.width) * scale).rounded()))
         config.height = max(1, Int((Double(display.height) * scale).rounded()))
+        config.captureResolution = .best
         config.showsCursor = false
         config.capturesAudio = false
-        let filter = SCContentFilter(display: display, excludingApplications: apps, exceptingWindows: [])
         let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
         guard let raster = Raster(image: image) else { return nil }
 
