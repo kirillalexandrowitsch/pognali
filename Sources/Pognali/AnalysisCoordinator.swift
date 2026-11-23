@@ -105,7 +105,7 @@ final class AnalysisCoordinator {
     private func accept(_ reading: ScreenReading?) {
         guard let reading, let screen = NSScreen.forDisplay(reading.region.displayID) else {
             clearReading()
-            status("Looking for the board…", "Open a practice board", available: false)
+            status("Find the board", "", available: false)
             return
         }
 

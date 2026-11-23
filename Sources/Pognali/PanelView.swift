@@ -1,126 +1,273 @@
-import SwiftUI
+import AppKit
 
-struct PanelView: View {
-    @ObservedObject var model: PanelModel
+@MainActor
+final class PanelView: NSView {
+    static let width: CGFloat = 350
 
-    var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 10) {
-                Text("♘").font(.system(size: 24, weight: .medium)).accessibilityHidden(true)
-                Text("Auto analysis").font(.system(size: 15, weight: .semibold))
-                Spacer()
-                Toggle("Auto analysis", isOn: $model.analysisEnabled)
-                    .labelsHidden()
-                    .toggleStyle(.switch)
-                    .tint(.black)
-                    .disabled(!model.canAnalyze && !model.analysisEnabled)
-                Button {
-                    model.menuOpen.toggle()
-                } label: {
-                    Image(systemName: "ellipsis")
-                        .frame(width: 28, height: 26)
-                        .background(model.menuOpen ? Color.black.opacity(0.08) : .clear,
-                                    in: RoundedRectangle(cornerRadius: 6))
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Settings")
-            }
-            .padding(.horizontal, 15)
-            .frame(height: 48)
+    private let model: PanelModel
+    private let stack = NSStackView()
+    private let analysisSwitch = PanelSwitch()
+    private let menuButton = PanelButton()
+    private let showEvaluation = PanelSwitch()
+    private let transparency = PanelSlider()
+    private let stateIcon = NSImageView()
+    private let stateTitle = NSTextField(labelWithString: "")
+    private let detail = NSTextField(wrappingLabelWithString: "")
+    private let moveText = NSTextField(labelWithString: "")
+    private let permission = PanelButton()
+    private let evaluation = NSTextField(labelWithString: "")
+    private let engine = NSTextField(labelWithString: "Stockfish 19")
+    private let continuation = NSTextField(wrappingLabelWithString: "")
+    private let fen = PanelButton()
+    private let manual = PanelButton()
+    private let automatic = PanelButton()
+    private let settings = NSStackView()
+    private let menuDivider = NSBox()
+    private var line: NSView?
+    private var advanced: NSView?
+    private var resultHeight: NSLayoutConstraint?
 
-            Divider()
-            resultRow
-                .padding(.horizontal, 15)
-                .frame(minHeight: 65)
-
-            if model.menuOpen {
-                Divider()
-                settings.padding(15)
-            }
-        }
-        .frame(width: 350)
-        .foregroundStyle(.black)
-        .background(.white)
-        .environment(\.colorScheme, .light)
+    init(model: PanelModel) {
+        self.model = model
+        super.init(frame: NSRect(x: 0, y: 0, width: Self.width, height: 114))
+        wantsLayer = true
+        layer?.backgroundColor = NSColor.white.cgColor
+        configure()
+        update()
     }
 
-    private var resultRow: some View {
-        HStack(spacing: 9) {
-            if let hint = model.hint {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(model.statusTitle).font(.caption).foregroundStyle(.secondary)
-                    Text(hint.move).font(.system(size: 24, weight: .bold, design: .monospaced))
-                }
-                Spacer()
-                VStack(alignment: .trailing, spacing: 4) {
-                    if model.showEvaluation, let value = hint.evaluation {
-                        Text(value).font(.system(size: 13, weight: .semibold, design: .monospaced))
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 3)
-                            .background(RoundedRectangle(cornerRadius: 4).strokeBorder(.black))
-                    }
-                    Text("Stockfish 19").font(.caption).foregroundStyle(.secondary)
-                }
-            } else {
-                Image(systemName: model.canAnalyze ? "checkmark.circle" : "viewfinder")
-                    .font(.system(size: 22))
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(model.statusTitle).font(.system(size: 14, weight: .semibold))
-                    Text(model.statusDetail).font(.caption).foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer(minLength: 0)
-                if model.permissionNeeded {
-                    Button("Allow", action: model.requestPermission)
-                        .controlSize(.small)
-                }
-            }
-        }
+    required init?(coder: NSCoder) { nil }
+
+    var contentHeight: CGFloat { stack.fittingSize.height }
+
+    func update() {
+        let hint = model.hint
+        analysisSwitch.state = model.analysisEnabled ? .on : .off
+        menuButton.state = model.menuOpen ? .on : .off
+        menuButton.setAccessibilityHelp(model.menuOpen ? "Collapse menu" : "Expand menu")
+        menuDivider.isHidden = !model.menuOpen
+        settings.isHidden = !model.menuOpen
+        showEvaluation.state = model.showEvaluation ? .on : .off
+        transparency.doubleValue = model.transparency
+
+        stateTitle.stringValue = model.statusTitle
+        stateTitle.font = hint == nil ? .systemFont(ofSize: 14, weight: .semibold) : .systemFont(ofSize: 12)
+        stateTitle.textColor = hint == nil ? .black : .secondaryLabelColor
+        stateIcon.isHidden = hint != nil
+        stateIcon.image = NSImage(systemSymbolName: model.canAnalyze ? "checkmark.circle" : "viewfinder",
+                                 accessibilityDescription: nil)
+        detail.stringValue = model.statusDetail
+        detail.isHidden = hint != nil || model.statusDetail.isEmpty
+        moveText.stringValue = hint?.move ?? ""
+        moveText.isHidden = hint == nil
+        evaluation.stringValue = hint?.evaluation ?? ""
+        evaluation.isHidden = hint?.evaluation == nil || !model.showEvaluation
+        engine.isHidden = hint == nil
+        permission.isHidden = !model.permissionNeeded || hint != nil
+        resultHeight?.constant = model.permissionNeeded ? 74 : 66
+
+        continuation.stringValue = hint?.continuation ?? ""
+        line?.isHidden = continuation.stringValue.isEmpty
+        fen.isHidden = !model.fenImportAvailable
+        manual.isHidden = !model.manualSelectionAvailable
+        automatic.isHidden = !model.manualSelectionAvailable || !model.usingManualSelection
+        advanced?.isHidden = fen.isHidden && manual.isHidden && automatic.isHidden
     }
 
-    private var settings: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            if let hint = model.hint, !hint.continuation.isEmpty {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Continuation").fontWeight(.semibold)
-                    Text(hint.continuation).font(.system(.caption, design: .monospaced))
-                        .lineLimit(2)
-                }
-                Divider()
-            }
-            Toggle("Show evaluation", isOn: $model.showEvaluation)
-                .toggleStyle(.switch).tint(.black)
-            HStack(spacing: 15) {
-                Text("Panel transparency")
-                Slider(value: $model.transparency, in: 0...0.45)
-                    .tint(.black).labelsHidden()
-                    .accessibilityLabel("Panel transparency")
-            }
-            if model.fenImportAvailable {
-                Divider()
-                Button(action: model.pastePosition) {
-                    Label("Paste FEN position", systemImage: "clipboard")
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .buttonStyle(.plain)
-            }
-            if model.manualSelectionAvailable {
-                Divider()
-                Button(action: model.selectBoard) {
-                    Label("Select board area", systemImage: "viewfinder")
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .buttonStyle(.plain)
-                if model.usingManualSelection {
-                    Button(action: model.resumeAutomaticDetection) {
-                        Label("Detect board automatically", systemImage: "magnifyingglass")
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-        }
-        .font(.system(size: 13))
+    private func configure() {
+        prepareStack(stack, vertical: true)
+        prepareStack(settings, vertical: true)
+        settings.spacing = 9
+        settings.edgeInsets = NSEdgeInsets(top: 12, left: 15, bottom: 13, right: 15)
+        pinStack()
+
+        analysisSwitch.identifier = NSUserInterfaceItemIdentifier("autoAnalysis")
+        analysisSwitch.setAccessibilityLabel("Auto analysis")
+        action(analysisSwitch, #selector(toggleAnalysis))
+        menuButton.identifier = NSUserInterfaceItemIdentifier("more")
+        menuButton.image = NSImage(systemSymbolName: "ellipsis", accessibilityDescription: nil)
+        menuButton.contentTintColor = .black
+        menuButton.isBordered = false
+        menuButton.setButtonType(.pushOnPushOff)
+        menuButton.setAccessibilityLabel("Settings")
+        action(menuButton, #selector(toggleMenu))
+        menuButton.widthAnchor.constraint(equalToConstant: 30).isActive = true
+        menuButton.heightAnchor.constraint(equalToConstant: 28).isActive = true
+
+        let toolbar = row([label("♘", size: 23, weight: .medium),
+                           label("Auto analysis", size: 15, weight: .semibold),
+                           spacer(), analysisSwitch, menuButton], height: 48)
+        addRow(toolbar, to: stack)
+        addRow(separator(), to: stack)
+
+        stateIcon.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 20, weight: .regular)
+        stateIcon.contentTintColor = .black
+        stateIcon.widthAnchor.constraint(equalToConstant: 24).isActive = true
+        stateIcon.heightAnchor.constraint(equalToConstant: 24).isActive = true
+        detail.maximumNumberOfLines = 2
+        detail.textColor = .secondaryLabelColor
+        detail.font = .systemFont(ofSize: 12)
+        moveText.font = .monospacedSystemFont(ofSize: 24, weight: .bold)
+        let resultText = vertical([stateTitle, detail, moveText], spacing: 3)
+        resultText.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        evaluation.font = .monospacedSystemFont(ofSize: 14, weight: .semibold)
+        engine.font = .systemFont(ofSize: 11)
+        engine.textColor = .secondaryLabelColor
+        let score = vertical([evaluation, engine], spacing: 4, alignment: .trailing)
+        configureButton(permission, title: "Allow", selector: #selector(allowCapture))
+        let result = row([stateIcon, resultText, spacer(), score, permission])
+        let height = result.heightAnchor.constraint(equalToConstant: 66)
+        height.isActive = true
+        resultHeight = height
+        addRow(result, to: stack)
+
+        configureSeparator(menuDivider)
+        addRow(menuDivider, to: stack)
+        addRow(settings, to: stack)
+
+        continuation.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
+        continuation.maximumNumberOfLines = 2
+        let line = vertical([label("Continuation", size: 13, weight: .semibold), continuation, separator()],
+                            spacing: 6)
+        self.line = line
+        addRow(line, to: settings, inset: 30)
+
+        showEvaluation.setAccessibilityLabel("Show evaluation")
+        action(showEvaluation, #selector(toggleEvaluation))
+        addRow(row([label("Show evaluation"), spacer(), showEvaluation], height: 24, inset: 0),
+               to: settings, inset: 30)
+
+        transparency.minValue = 0
+        transparency.maxValue = 0.45
+        transparency.isContinuous = true
+        transparency.setAccessibilityLabel("Panel transparency")
+        action(transparency, #selector(changeTransparency))
+        transparency.widthAnchor.constraint(equalToConstant: 108).isActive = true
+        addRow(row([label("Panel transparency"), spacer(), transparency], height: 24, inset: 0),
+               to: settings, inset: 30)
+
+        configureButton(fen, title: "Paste FEN position", selector: #selector(pastePosition))
+        configureButton(manual, title: "Select board area", selector: #selector(selectBoard))
+        configureButton(automatic, title: "Detect board automatically", selector: #selector(useAutomatic))
+        let advanced = vertical([separator(), fen, manual, automatic], spacing: 7)
+        self.advanced = advanced
+        addRow(advanced, to: settings, inset: 30)
+    }
+
+    private func pinStack() {
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.topAnchor.constraint(equalTo: topAnchor),
+            stack.leadingAnchor.constraint(equalTo: leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: trailingAnchor),
+            stack.bottomAnchor.constraint(equalTo: bottomAnchor)
+        ])
+    }
+
+    private func addRow(_ row: NSView, to stack: NSStackView, inset: CGFloat = 0) {
+        stack.addArrangedSubview(row)
+        row.widthAnchor.constraint(equalToConstant: Self.width - inset).isActive = true
+    }
+
+    private func prepareStack(_ stack: NSStackView, vertical: Bool) {
+        stack.orientation = vertical ? .vertical : .horizontal
+        stack.alignment = vertical ? .leading : .centerY
+        stack.distribution = .fill
+        stack.spacing = 0
+        stack.detachesHiddenViews = true
+    }
+
+    private func vertical(_ views: [NSView], spacing: CGFloat,
+                          alignment: NSLayoutConstraint.Attribute = .leading) -> NSStackView {
+        let stack = NSStackView(views: views)
+        prepareStack(stack, vertical: true)
+        stack.alignment = alignment
+        stack.spacing = spacing
+        return stack
+    }
+
+    private func row(_ views: [NSView], height: CGFloat? = nil, inset: CGFloat = 15) -> NSStackView {
+        let stack = NSStackView(views: views)
+        prepareStack(stack, vertical: false)
+        stack.edgeInsets = NSEdgeInsets(top: 0, left: inset, bottom: 0, right: inset)
+        stack.spacing = 9
+        if let height { stack.heightAnchor.constraint(equalToConstant: height).isActive = true }
+        return stack
+    }
+
+    private func label(_ text: String, size: CGFloat = 13, weight: NSFont.Weight = .regular) -> NSTextField {
+        let label = NSTextField(labelWithString: text)
+        label.font = .systemFont(ofSize: size, weight: weight)
+        label.textColor = .black
+        return label
+    }
+
+    private func spacer() -> NSView {
+        let view = NSView()
+        view.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        return view
+    }
+
+    private func separator() -> NSBox {
+        let box = NSBox()
+        configureSeparator(box)
+        return box
+    }
+
+    private func configureSeparator(_ box: NSBox) {
+        box.boxType = .separator
+        box.heightAnchor.constraint(equalToConstant: 1).isActive = true
+    }
+
+    private func configureButton(_ button: PanelButton, title: String, selector: Selector) {
+        button.title = title
+        button.bezelStyle = .rounded
+        action(button, selector)
+    }
+
+    private func action(_ control: NSControl, _ selector: Selector) {
+        control.target = self
+        control.action = selector
+    }
+
+    @objc private func toggleAnalysis() { model.analysisEnabled = analysisSwitch.state == .on }
+    @objc private func toggleMenu() { model.menuOpen.toggle() }
+    @objc private func toggleEvaluation() { model.showEvaluation = showEvaluation.state == .on }
+    @objc private func changeTransparency() { model.transparency = transparency.doubleValue }
+    @objc private func allowCapture() { model.requestPermission() }
+    @objc private func pastePosition() { model.pastePosition() }
+    @objc private func selectBoard() { model.selectBoard() }
+    @objc private func useAutomatic() { model.resumeAutomaticDetection() }
+}
+
+private class PanelButton: NSButton {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
+private final class PanelSlider: NSSlider {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
+private final class PanelSwitch: PanelButton {
+    override var intrinsicContentSize: NSSize { NSSize(width: 38, height: 22) }
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        setButtonType(.switch)
+        title = ""
+        isBordered = false
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let track = NSRect(x: (bounds.width - 36) / 2, y: (bounds.height - 19) / 2, width: 36, height: 19)
+        (state == .on ? NSColor.black : NSColor(white: 0.76, alpha: 1)).setFill()
+        NSBezierPath(roundedRect: track, xRadius: 9.5, yRadius: 9.5).fill()
+        NSColor.white.setFill()
+        let x = state == .on ? track.maxX - 17 : track.minX + 2
+        NSBezierPath(ovalIn: NSRect(x: x, y: track.minY + 2, width: 15, height: 15)).fill()
     }
 }

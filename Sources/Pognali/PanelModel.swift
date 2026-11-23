@@ -1,4 +1,5 @@
-import SwiftUI
+import Combine
+import Foundation
 
 struct DisplayedHint: Equatable {
     let move: String
@@ -9,8 +10,8 @@ struct DisplayedHint: Equatable {
 @MainActor
 final class PanelModel: ObservableObject {
     @Published var displayName = "Pognali"
-    @Published var statusTitle = "Looking for the board…"
-    @Published var statusDetail = "Open a practice board"
+    @Published var statusTitle = "Find the board"
+    @Published var statusDetail = ""
     @Published var canAnalyze = false
     @Published var analysisEnabled = false
     @Published var hint: DisplayedHint?

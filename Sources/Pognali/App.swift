@@ -1,6 +1,5 @@
 import AppKit
 import Combine
-import SwiftUI
 
 @MainActor
 final class PognaliDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
@@ -43,12 +42,12 @@ final class PognaliDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 final class PanelController {
     let panel: NSPanel
     private let model: PanelModel
-    private let content: NSHostingView<PanelView>
+    private let content: PanelView
     private var subscriptions = Set<AnyCancellable>()
 
     init(model: PanelModel) {
         self.model = model
-        content = NSHostingView(rootView: PanelView(model: model))
+        content = PanelView(model: model)
         panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 350, height: 114),
                         styleMask: [.titled, .closable, .miniaturizable, .utilityWindow],
                         backing: .buffered, defer: false)
@@ -104,10 +103,11 @@ final class PanelController {
     }
 
     private func resize() {
-        content.layoutSubtreeIfNeeded()
-        let fitted = content.fittingSize
-        guard fitted.height > 0 else { return }
-        let desired = panel.frameRect(forContentRect: NSRect(origin: .zero, size: fitted)).size
+        content.update()
+        let height = content.contentHeight
+        guard height > 0 else { return }
+        let fittingRect = NSRect(x: 0, y: 0, width: PanelView.width, height: height)
+        let desired = panel.frameRect(forContentRect: fittingRect).size
         let oldFrame = panel.frame
         guard abs(oldFrame.height - desired.height) > 0.5 || abs(oldFrame.width - desired.width) > 0.5 else {
             return
