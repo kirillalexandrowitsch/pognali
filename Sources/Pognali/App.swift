@@ -41,7 +41,9 @@ final class PognaliDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         analysis?.close()
     }
 
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+    // The overlay can lose its regular window during a Space transition or a resize.
+    // The close button and Quit command explicitly end this session.
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 }
 
 @MainActor
