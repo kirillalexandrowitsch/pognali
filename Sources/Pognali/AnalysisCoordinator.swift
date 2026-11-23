@@ -7,6 +7,7 @@ final class AnalysisCoordinator {
     private let model: PanelModel
     private let panel: PanelController
     private let capture = ScreenCapture()
+    private let sharedWindow = SharedWindowCapture()
     private let overlay = BoardOverlay()
     private let engine = Stockfish()
     private var tracker = PositionTracker()
@@ -63,11 +64,18 @@ final class AnalysisCoordinator {
         loop = nil
         selection?.close()
         selection = nil
+        sharedWindow.close()
         overlay.hide()
         engine.close()
     }
 
     private func requestPermission() {
+        if #available(macOS 15.2, *) {
+            model.menuOpen = false
+            clearReading()
+            sharedWindow.chooseWindow()
+            return
+        }
         if !requestedPermission {
             requestedPermission = true
             if CGRequestScreenCaptureAccess() { return }
@@ -87,11 +95,24 @@ final class AnalysisCoordinator {
 
     private func scan() async -> UInt64 {
         if selection != nil { return 240_000_000 }
-        guard CGPreflightScreenCaptureAccess() else {
-            if model.manualSelectionAvailable { model.manualSelectionAvailable = false }
-            if !model.permissionNeeded { model.permissionNeeded = true }
+        if model.sharedWindowActive != sharedWindow.hasSource {
+            model.sharedWindowActive = sharedWindow.hasSource
+        }
+        if sharedWindow.isPreparing {
             clearReading()
-            status("Нужен доступ к экрану", "Разреши захват экрана в настройках macOS", available: false)
+            showCaptureStatus("Выбери окно браузера", "Подтверди окно в списке macOS")
+            return 240_000_000
+        }
+
+        let sharedFrame = sharedWindow.frame
+        if sharedWindow.hasSource {
+            guard sharedFrame != nil else {
+                clearReading()
+                showCaptureStatus("Ждём окно браузера", "Оставь окно с доской открытым")
+                return 330_000_000
+            }
+        } else if !CGPreflightScreenCaptureAccess() {
+            showPermissionNeeded()
             return 1_000_000_000
         }
         if model.permissionNeeded { model.permissionNeeded = false }
@@ -103,10 +124,16 @@ final class AnalysisCoordinator {
         let generation = spaceGeneration
         do {
             let regionAtStart = manualRegion
-            let reading = try await capture.read(preferred: region?.displayID, manual: regionAtStart)
+            let reading: ScreenReading?
+            if let sharedFrame {
+                reading = await capture.read(shared: sharedFrame, manual: regionAtStart)
+            } else {
+                reading = try await capture.read(preferred: region?.displayID, manual: regionAtStart)
+            }
             guard !Task.isCancelled else { return 0 }
             guard selection == nil, regionAtStart == manualRegion,
-                  generation == spaceGeneration else { return 240_000_000 }
+                  generation == spaceGeneration, !sharedWindow.isPreparing,
+                  sharedFrame == nil || sharedWindow.hasSource else { return 240_000_000 }
             accept(reading)
         } catch {
             if !Task.isCancelled, selection == nil, generation == spaceGeneration {
@@ -115,6 +142,25 @@ final class AnalysisCoordinator {
             }
         }
         return region == nil ? 650_000_000 : 240_000_000
+    }
+
+    private func showCaptureStatus(_ title: String, _ detail: String) {
+        if model.permissionNeeded { model.permissionNeeded = false }
+        if model.manualSelectionAvailable { model.manualSelectionAvailable = false }
+        status(title, detail, available: false)
+    }
+
+    private func showPermissionNeeded() {
+        clearReading()
+        if model.manualSelectionAvailable { model.manualSelectionAvailable = false }
+        if !model.permissionNeeded { model.permissionNeeded = true }
+        if #available(macOS 15.2, *) {
+            status("Нужен доступ к окну", sharedWindow.message ?? "Поделись окном с шахматной доской",
+                   available: false)
+        } else {
+            status("Нужен доступ к экрану", "Разреши захват экрана в настройках macOS",
+                   available: false)
+        }
     }
 
     private func accept(_ reading: ScreenReading?) {

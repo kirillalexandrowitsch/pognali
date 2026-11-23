@@ -21,6 +21,7 @@ final class PanelView: NSView {
     private let fen = PanelButton()
     private let manual = PanelButton()
     private let automatic = PanelButton()
+    private let changeWindow = PanelButton()
     private let settings = NSStackView()
     private let menuDivider = NSBox()
     private var line: NSView?
@@ -71,7 +72,8 @@ final class PanelView: NSView {
         fen.isHidden = !model.fenImportAvailable
         manual.isHidden = !model.manualSelectionAvailable
         automatic.isHidden = !model.manualSelectionAvailable || !model.usingManualSelection
-        advanced?.isHidden = fen.isHidden && manual.isHidden && automatic.isHidden
+        changeWindow.isHidden = !model.sharedWindowActive
+        advanced?.isHidden = fen.isHidden && manual.isHidden && automatic.isHidden && changeWindow.isHidden
     }
 
     private func configure() {
@@ -114,7 +116,13 @@ final class PanelView: NSView {
         engine.font = .systemFont(ofSize: 11)
         engine.textColor = .secondaryLabelColor
         let score = vertical([evaluation, engine], spacing: 4, alignment: .trailing)
-        configureButton(permission, title: "Разрешить", selector: #selector(allowCapture))
+        let permissionTitle: String
+        if #available(macOS 15.2, *) {
+            permissionTitle = "Выбрать окно"
+        } else {
+            permissionTitle = "Разрешить"
+        }
+        configureButton(permission, title: permissionTitle, selector: #selector(allowCapture))
         let result = row([stateIcon, resultText, spacer(), score, permission])
         let height = result.heightAnchor.constraint(equalToConstant: 66)
         height.isActive = true
@@ -149,7 +157,8 @@ final class PanelView: NSView {
         configureButton(fen, title: "Вставить позицию FEN", selector: #selector(pastePosition))
         configureButton(manual, title: "Выбрать область вручную", selector: #selector(selectBoard))
         configureButton(automatic, title: "Включить поиск доски", selector: #selector(useAutomatic))
-        let advanced = vertical([separator(), fen, manual, automatic], spacing: 7)
+        configureButton(changeWindow, title: "Сменить окно захвата", selector: #selector(allowCapture))
+        let advanced = vertical([separator(), fen, manual, automatic, changeWindow], spacing: 7)
         self.advanced = advanced
         addRow(advanced, to: settings, inset: 30)
     }
