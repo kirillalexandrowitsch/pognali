@@ -4,6 +4,13 @@ import Combine
 
 @MainActor
 final class AnalysisCoordinator {
+    private struct ActiveSearch {
+        let id: UUID
+        let position: Position
+        let window: DesktopWindow
+        let streamID: UUID?
+    }
+
     private let model: PanelModel
     private let panel: PanelController
     private let capture = ScreenCapture()
@@ -18,11 +25,10 @@ final class AnalysisCoordinator {
     private var selection: BoardSelection?
     private var lastObserved: ObservedBoard?
     private var current: Position?
-    private var candidate: [Piece?]?
-    private var candidateTurn: Side?
-    private var repeatCount = 0
+    private var confirmation = BoardConfirmation()
+    private var streamID: UUID?
     private var requestedPermission = false
-    private var searchID: UUID?
+    private var activeSearch: ActiveSearch?
     private var bestMove: Move?
     private var bestDepth = 0
     private var loop: Task<Void, Never>?
@@ -143,8 +149,8 @@ final class AnalysisCoordinator {
             guard selection == nil, regionAtStart == manualRegion,
                   generation == captureGeneration, !sharedWindow.isPreparing,
                   (sharedFrame != nil) == sharedWindow.hasSource,
-                  sharedFrame?.windowID == sharedWindow.frame?.windowID else { return 160_000_000 }
-            accept(reading)
+                  sharedFrame?.imageID == sharedWindow.frame?.imageID else { return 160_000_000 }
+            accept(reading, streamID: sharedFrame?.streamID)
         } catch {
             if !Task.isCancelled, selection == nil, generation == captureGeneration {
                 clearReading()
@@ -173,12 +179,16 @@ final class AnalysisCoordinator {
         }
     }
 
-    private func accept(_ reading: ScreenReading?) {
-        guard let reading, isForeground(reading.window),
+    private func accept(_ reading: ScreenReading?, streamID: UUID?) {
+        guard let reading, reading.sample.isFresh, isForeground(reading.window),
               let screen = NSScreen.forDisplay(reading.region.displayID) else {
             clearReading()
             status("Find the board", "", available: false)
             return
+        }
+        if sourceWindow?.id != reading.window.id || sourceWindow?.owner != reading.window.owner ||
+            self.streamID != streamID {
+            clearReading()
         }
 
         if region?.displayID != reading.region.displayID {
@@ -188,28 +198,23 @@ final class AnalysisCoordinator {
             }
         }
         sourceWindow = reading.window
+        self.streamID = streamID
         region = reading.region
         lastObserved = reading.board
         guard let observed = reading.board else {
             if model.fenImportAvailable { model.fenImportAvailable = false }
-            candidate = nil
+            confirmation = BoardConfirmation()
             current = nil
             invalidateAnalysis()
             status("Recognizing pieces…", "Keep the entire board visible", available: false)
             return
         }
-        let screenPieces = observed.position(bottom: .white)
         let turn = observed.turnHint
-        if candidate == screenPieces && candidateTurn == turn {
-            repeatCount = min(3, repeatCount + 1)
-        } else {
-            candidate = screenPieces
-            candidateTurn = turn
-            repeatCount = 1
-        }
+        guard let repeatCount = confirmation.record(observed, sample: reading.sample) else { return }
 
         let orientation = observed.labeledBottom ?? bottom ?? observed.likelyBottom
-        if let position = tracker.position, position.board == observed.position(bottom: orientation),
+        if current != nil || repeatCount >= 2,
+           let position = tracker.position, position.board == observed.position(bottom: orientation),
            !tracker.shouldRecheckTurn(turn) || repeatCount > 2 {
             bottom = orientation
             show(position)
@@ -248,7 +253,7 @@ final class AnalysisCoordinator {
     }
 
     private func refresh() {
-        guard let current, let base = tracker.base else { return }
+        guard let current, let base = tracker.base, let sourceWindow else { return }
         if !model.analysisEnabled {
             status("Board found", "You can turn on auto analysis", available: true)
             return
@@ -259,7 +264,7 @@ final class AnalysisCoordinator {
         }
         status("Analyzing…", "Stockfish is looking for a move", available: true)
         let id = UUID()
-        searchID = id
+        activeSearch = ActiveSearch(id: id, position: current, window: sourceWindow, streamID: streamID)
         engine.analyze(SearchRequest(id: id, base: base, moves: tracker.moves))
     }
 
@@ -270,7 +275,7 @@ final class AnalysisCoordinator {
     }
 
     private func received(_ id: UUID, _ result: EngineOutput) {
-        guard id == searchID, let current, let move = result.line.first,
+        guard let current = searchPosition(id), let move = result.line.first,
               result.depth >= bestDepth, (result.depth >= 8 || bestMove != nil),
               current.playing(move) != nil else { return }
         bestDepth = result.depth
@@ -279,10 +284,18 @@ final class AnalysisCoordinator {
     }
 
     private func finished(_ id: UUID, _ move: Move?) {
-        guard id == searchID, let current,
+        guard let current = searchPosition(id),
               let move, current.playing(move) != nil, bestMove != move else { return }
         present(move, evaluation: nil,
                 continuation: current.continuation([move], includeMoveNumbers: !tracker.recoveredFromBoard))
+    }
+
+    private func searchPosition(_ id: UUID) -> Position? {
+        guard let search = activeSearch, search.id == id, search.position == current,
+              search.window.id == sourceWindow?.id, search.window.owner == sourceWindow?.owner,
+              search.streamID == streamID, search.streamID == sharedWindow.frame?.streamID,
+              search.streamID != nil || !sharedWindow.hasSource else { return nil }
+        return search.position
     }
 
     private func present(_ move: Move, evaluation: String?, continuation: String) {
@@ -304,7 +317,7 @@ final class AnalysisCoordinator {
     }
 
     private func invalidateAnalysis() {
-        searchID = nil
+        activeSearch = nil
         bestMove = nil
         bestDepth = 0
         if model.hint != nil { model.hint = nil }
@@ -323,9 +336,8 @@ final class AnalysisCoordinator {
         sourceWindow = nil
         lastObserved = nil
         if model.fenImportAvailable { model.fenImportAvailable = false }
-        candidate = nil
-        candidateTurn = nil
-        repeatCount = 0
+        confirmation = BoardConfirmation()
+        streamID = nil
         current = nil
         invalidateAnalysis()
     }
@@ -377,9 +389,6 @@ final class AnalysisCoordinator {
         }
         bottom = matched
         tracker.reset(to: position)
-        candidate = observed.position(bottom: .white)
-        candidateTurn = observed.turnHint
-        repeatCount = 2
         model.menuOpen = false
         show(position)
     }

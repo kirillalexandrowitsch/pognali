@@ -13,6 +13,7 @@ struct ScreenReading: Sendable {
     let region: ScreenRegion
     let board: ObservedBoard?
     let window: DesktopWindow
+    let sample: CaptureSample
 }
 
 actor ScreenCapture {
@@ -91,7 +92,7 @@ actor ScreenCapture {
                                   coverageMargin: frame.geometry.coverageMargin(in: windowRect))
         let board = vision.recognize(in: raster, geometry: geometry)
         noteWindowReading(board == nil ? "Board grid found; pieces are uncertain" : "Board and pieces recognized")
-        return ScreenReading(region: region, board: board, window: window)
+        return ScreenReading(region: region, board: board, window: window, sample: frame.sample)
     }
 
     private func noteWindowReading(_ message: String) {
@@ -119,6 +120,7 @@ actor ScreenCapture {
         config.showsCursor = false
         config.capturesAudio = false
         let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
+        let sample = CaptureSample()
         guard let raster = Raster(image: image) else { return nil }
 
         let width = Double(raster.width), height = Double(raster.height)
@@ -132,6 +134,6 @@ actor ScreenCapture {
         let onScreen = CaptureGeometry.project(normalized, into: CGDisplayBounds(display.displayID))
         guard let window = desktop.visibleWindow(containing: onScreen) else { return nil }
         return ScreenReading(region: ScreenRegion(displayID: display.displayID, normalized: normalized),
-                             board: vision.recognize(in: raster, geometry: geometry), window: window)
+                             board: vision.recognize(in: raster, geometry: geometry), window: window, sample: sample)
     }
 }
