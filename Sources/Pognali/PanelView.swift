@@ -14,14 +14,14 @@ final class PanelView: NSView {
     private let stateTitle = NSTextField(labelWithString: "")
     private let detail = NSTextField(wrappingLabelWithString: "")
     private let moveText = NSTextField(labelWithString: "")
-    private let permission = PanelButton()
+    private let permission = PanelActionButton()
     private let evaluation = NSTextField(labelWithString: "")
     private let engine = NSTextField(labelWithString: "Stockfish 19")
     private let continuation = NSTextField(wrappingLabelWithString: "")
-    private let fen = PanelButton()
-    private let manual = PanelButton()
-    private let automatic = PanelButton()
-    private let changeWindow = PanelButton()
+    private let fen = PanelActionButton()
+    private let manual = PanelActionButton()
+    private let automatic = PanelActionButton()
+    private let changeWindow = PanelActionButton()
     private let settings = NSStackView()
     private let menuDivider = NSBox()
     private var line: NSView?
@@ -128,6 +128,7 @@ final class PanelView: NSView {
             permissionTitle = "Allow"
         }
         configureButton(permission, title: permissionTitle, selector: #selector(allowCapture))
+        permission.primary = true
         let result = row([stateIcon, resultText, spacer(), score, permission])
         let height = result.heightAnchor.constraint(equalToConstant: 66)
         height.isActive = true
@@ -140,8 +141,10 @@ final class PanelView: NSView {
 
         continuation.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
         continuation.maximumNumberOfLines = 2
-        let line = vertical([label("Continuation", size: 13, weight: .semibold), continuation, separator()],
-                            spacing: 6)
+        let continuationDivider = separator()
+        continuationDivider.widthAnchor.constraint(equalToConstant: Self.width - 30).isActive = true
+        let line = vertical([label("Continuation", size: 13, weight: .semibold), continuation,
+                             continuationDivider], spacing: 6)
         self.line = line
         addRow(line, to: settings, inset: 30)
 
@@ -159,11 +162,15 @@ final class PanelView: NSView {
         addRow(row([label("Panel transparency"), spacer(), transparency], height: 24, inset: 0),
                to: settings, inset: 30)
 
-        configureButton(fen, title: "Paste FEN position", selector: #selector(pastePosition))
-        configureButton(manual, title: "Select board area", selector: #selector(selectBoard))
-        configureButton(automatic, title: "Detect board automatically", selector: #selector(useAutomatic))
-        configureButton(changeWindow, title: "Change capture window", selector: #selector(allowCapture))
-        let advanced = vertical([separator(), fen, manual, automatic, changeWindow], spacing: 7)
+        configureButton(fen, title: "Paste FEN position", symbol: "clipboard", selector: #selector(pastePosition))
+        configureButton(manual, title: "Select board area", symbol: "viewfinder", selector: #selector(selectBoard))
+        configureButton(automatic, title: "Detect board automatically", symbol: "magnifyingglass", selector: #selector(useAutomatic))
+        configureButton(changeWindow, title: "Change capture window", symbol: "macwindow", selector: #selector(allowCapture))
+        let actionsDivider = separator()
+        let advanced = vertical([actionsDivider, fen, manual, automatic, changeWindow], spacing: 5)
+        for view in advanced.arrangedSubviews {
+            view.widthAnchor.constraint(equalToConstant: Self.width - 30).isActive = true
+        }
         self.advanced = advanced
         addRow(advanced, to: settings, inset: 30)
     }
@@ -234,9 +241,10 @@ final class PanelView: NSView {
         box.heightAnchor.constraint(equalToConstant: 1).isActive = true
     }
 
-    private func configureButton(_ button: PanelButton, title: String, selector: Selector) {
+    private func configureButton(_ button: PanelActionButton, title: String, symbol: String? = nil,
+                                 selector: Selector) {
         button.title = title
-        button.bezelStyle = .rounded
+        button.symbol = symbol
         action(button, selector)
     }
 
@@ -255,8 +263,30 @@ final class PanelView: NSView {
     @objc private func useAutomatic() { model.resumeAutomaticDetection() }
 }
 
-private class PanelButton: NSButton {
+class PanelButton: NSButton {
+    private var hoverTracking: NSTrackingArea?
+    private(set) var hovered = false
+
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let hoverTracking { removeTrackingArea(hoverTracking) }
+        let tracking = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+                                      owner: self)
+        addTrackingArea(tracking)
+        hoverTracking = tracking
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        hovered = true
+        needsDisplay = true
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        hovered = false
+        needsDisplay = true
+    }
 }
 
 private final class PanelSlider: NSSlider {
