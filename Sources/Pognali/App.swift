@@ -80,6 +80,17 @@ final class PanelController {
         panel.makeKeyAndOrderFront(nil)
     }
 
+    func placeBesideBoard(_ board: NSRect, on screen: NSScreen) {
+        let safe = screen.visibleFrame.insetBy(dx: 14, dy: 14)
+        let width = panel.frame.width
+        let right = board.maxX + 14
+        let left = board.minX - width - 14
+        let x = right + width <= safe.maxX ? right
+            : left >= safe.minX ? left : max(safe.minX, safe.maxX - width)
+        let top = max(safe.minY + panel.frame.height, min(safe.maxY, board.maxY))
+        panel.setFrameTopLeftPoint(NSPoint(x: x, y: top))
+    }
+
     private func resize() {
         content.layoutSubtreeIfNeeded()
         let fitted = content.fittingSize
