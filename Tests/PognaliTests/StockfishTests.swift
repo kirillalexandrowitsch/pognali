@@ -13,12 +13,12 @@ final class StockfishTests: XCTestCase {
         let engine = Stockfish(executable: URL(fileURLWithPath: path))
         defer { engine.close() }
 
-        let first = SearchRequest(id: UUID(), base: .initial, moves: [])
         let white = try XCTUnwrap(Move(uci: "e2e4"))
         let black = try XCTUnwrap(Move(uci: "e7e5"))
-        let second = SearchRequest(id: UUID(), base: .initial, moves: [white, black])
         let afterWhite = try XCTUnwrap(Position.initial.playing(white))
         let afterBlack = try XCTUnwrap(afterWhite.playing(black))
+        let first = SearchRequest(id: UUID(), base: afterWhite, moves: [])
+        let second = SearchRequest(id: UUID(), base: afterWhite, moves: [black])
         let finished = expectation(description: "Stockfish completed the second position")
         var requestedSecond = false
 
@@ -26,7 +26,7 @@ final class StockfishTests: XCTestCase {
             guard let suggestion = output.line.first else { return }
             if id == first.id {
                 XCTAssertFalse(requestedSecond, "An old position published after it was replaced")
-                XCTAssertNotNil(Position.initial.playing(suggestion))
+                XCTAssertNotNil(afterWhite.playing(suggestion))
                 requestedSecond = true
                 engine.analyze(second)
             } else if id == second.id {

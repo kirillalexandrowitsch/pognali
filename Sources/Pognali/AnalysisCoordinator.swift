@@ -11,9 +11,7 @@ final class AnalysisCoordinator {
     private let overlay = BoardOverlay()
     private let engine = Stockfish()
     private var tracker = PositionTracker()
-    private var startPosition = Position.initial
     private var bottom: Side?
-    private var player: Side?
     private var region: ScreenRegion?
     private var sourceWindow: DesktopWindow?
     private var manualRegion: ScreenRegion?
@@ -21,6 +19,7 @@ final class AnalysisCoordinator {
     private var lastObserved: ObservedBoard?
     private var current: Position?
     private var candidate: [Piece?]?
+    private var candidateTurn: Side?
     private var repeatCount = 0
     private var requestedPermission = false
     private var searchID: UUID?
@@ -106,9 +105,6 @@ final class AnalysisCoordinator {
 
     private func scan() async -> UInt64 {
         if selection != nil { return 240_000_000 }
-        if model.sharedWindowActive != sharedWindow.hasSource {
-            model.sharedWindowActive = sharedWindow.hasSource
-        }
         if sharedWindow.isPreparing {
             clearReading()
             showCaptureStatus("Выбери окно браузера", "Подтверди окно в списке macOS")
@@ -203,16 +199,20 @@ final class AnalysisCoordinator {
             status("Распознаём фигуры…", "Оставь доску полностью видимой", available: false)
             return
         }
-        let orientation = bottom ?? observed.likelyBottom
-        let board = observed.position(bottom: orientation)
-        if candidate == board {
-            repeatCount += 1
+        let screenPieces = observed.position(bottom: .white)
+        let turn = observed.turnHint
+        if candidate == screenPieces && candidateTurn == turn {
+            repeatCount = min(3, repeatCount + 1)
         } else {
-            candidate = board
+            candidate = screenPieces
+            candidateTurn = turn
             repeatCount = 1
         }
 
-        if let position = tracker.position, position.board == board {
+        let orientation = observed.labeledBottom ?? bottom ?? observed.likelyBottom
+        if let position = tracker.position, position.board == observed.position(bottom: orientation),
+           turn == nil || position.turn == turn {
+            bottom = orientation
             show(position)
             return
         }
@@ -227,27 +227,17 @@ final class AnalysisCoordinator {
         }
         if repeatCount > 2 { return }
 
-        if let position = tracker.observe(board) {
-            rememberOrientation(orientation)
-            show(position)
-        } else if let position = tracker.observe(observed.position(bottom: orientation.opposite)) {
-            rememberOrientation(orientation.opposite)
-            candidate = position.board
+        if let matched = tracker.observe(observed, bottom: bottom), let position = tracker.position {
+            bottom = matched
             show(position)
         } else {
             if !model.fenImportAvailable { model.fenImportAvailable = true }
-            status("Доска найдена", "Начни с первого хода или вставь FEN через ⋯", available: false)
+            status("Уточняем, чей ход", "Подсказка появится после распознавания хода", available: false)
         }
-    }
-
-    private func rememberOrientation(_ side: Side) {
-        bottom = side
-        if player == nil { player = side }
     }
 
     private func show(_ position: Position) {
         if model.fenImportAvailable { model.fenImportAvailable = false }
-        if position == .initial && tracker.moves.isEmpty { startPosition = .initial }
         let changed = current != position
         current = position
         if changed {
@@ -259,7 +249,7 @@ final class AnalysisCoordinator {
     }
 
     private func refresh() {
-        guard let current else { return }
+        guard let current, let base = tracker.base else { return }
         if !model.analysisEnabled {
             status("Доска найдена", "Можно включить автоанализ", available: true)
             return
@@ -268,14 +258,10 @@ final class AnalysisCoordinator {
             status("Партия завершена", "Открой новую позицию", available: true)
             return
         }
-        if current.turn != player {
-            status("Ход бота", "Позиция обновится после ответа", available: true)
-        } else {
-            status("Анализируем…", "Stockfish подбирает ход", available: true)
-        }
+        status("Анализируем…", "Stockfish подбирает ход", available: true)
         let id = UUID()
         searchID = id
-        engine.analyze(SearchRequest(id: id, base: startPosition, moves: tracker.moves))
+        engine.analyze(SearchRequest(id: id, base: base, moves: tracker.moves))
     }
 
     private func analysisToggled(_ enabled: Bool) {
@@ -285,18 +271,19 @@ final class AnalysisCoordinator {
     }
 
     private func received(_ id: UUID, _ result: EngineOutput) {
-        guard id == searchID, let current, current.turn == player, let move = result.line.first,
+        guard id == searchID, let current, let move = result.line.first,
               result.depth >= bestDepth, (result.depth >= 8 || bestMove != nil),
               current.playing(move) != nil else { return }
         bestDepth = result.depth
         present(move, evaluation: result.score?.display(for: current.turn),
-                continuation: current.continuation(result.line))
+                continuation: current.continuation(result.line, includeMoveNumbers: !tracker.recoveredFromBoard))
     }
 
     private func finished(_ id: UUID, _ move: Move?) {
-        guard id == searchID, let current, current.turn == player,
+        guard id == searchID, let current,
               let move, current.playing(move) != nil, bestMove != move else { return }
-        present(move, evaluation: nil, continuation: current.continuation([move]))
+        present(move, evaluation: nil,
+                continuation: current.continuation([move], includeMoveNumbers: !tracker.recoveredFromBoard))
     }
 
     private func present(_ move: Move, evaluation: String?, continuation: String) {
@@ -338,6 +325,7 @@ final class AnalysisCoordinator {
         lastObserved = nil
         if model.fenImportAvailable { model.fenImportAvailable = false }
         candidate = nil
+        candidateTurn = nil
         repeatCount = 0
         current = nil
         invalidateAnalysis()
@@ -381,17 +369,17 @@ final class AnalysisCoordinator {
             status("Позиция не добавлена", "Скопируй полную строку FEN и повтори", available: false)
             return
         }
-        let orientation = bottom ?? observed.likelyBottom
+        let orientation = observed.labeledBottom ?? bottom ?? observed.likelyBottom
         guard let matched = [orientation, orientation.opposite].first(where: {
             observed.position(bottom: $0) == position.board
         }) else {
             status("FEN не совпадает с доской", "Скопируй FEN для видимой позиции", available: false)
             return
         }
-        rememberOrientation(matched)
+        bottom = matched
         tracker.reset(to: position)
-        startPosition = position
-        candidate = position.board
+        candidate = observed.position(bottom: .white)
+        candidateTurn = observed.turnHint
         repeatCount = 2
         model.menuOpen = false
         show(position)

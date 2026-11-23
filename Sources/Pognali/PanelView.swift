@@ -23,7 +23,6 @@ final class PanelView: NSView {
     private let fen = PanelActionButton()
     private let manual = PanelActionButton()
     private let automatic = PanelActionButton()
-    private let changeWindow = PanelActionButton()
     private let settings = NSStackView()
     private let menuDivider = NSBox()
     private var line: NSView?
@@ -74,13 +73,7 @@ final class PanelView: NSView {
         fen.isHidden = !model.fenImportAvailable
         manual.isHidden = !model.manualSelectionAvailable
         automatic.isHidden = !model.manualSelectionAvailable || !model.usingManualSelection
-        if #available(macOS 15.2, *) {
-            changeWindow.isHidden = !model.manualSelectionAvailable
-            changeWindow.title = model.sharedWindowActive ? "Сменить окно захвата" : "Выбрать окно захвата"
-        } else {
-            changeWindow.isHidden = true
-        }
-        advanced?.isHidden = fen.isHidden && manual.isHidden && automatic.isHidden && changeWindow.isHidden
+        advanced?.isHidden = fen.isHidden && manual.isHidden && automatic.isHidden
     }
 
     private func configure() {
@@ -163,9 +156,8 @@ final class PanelView: NSView {
         configureButton(fen, title: "Вставить позицию FEN", symbol: "clipboard", selector: #selector(pastePosition))
         configureButton(manual, title: "Выбрать область вручную", symbol: "viewfinder", selector: #selector(selectBoard))
         configureButton(automatic, title: "Включить поиск доски", symbol: "magnifyingglass", selector: #selector(useAutomatic))
-        configureButton(changeWindow, title: "Сменить окно захвата", symbol: "macwindow", selector: #selector(allowCapture))
         let actionsDivider = separator()
-        let advanced = vertical([actionsDivider, fen, manual, automatic, changeWindow], spacing: 5)
+        let advanced = vertical([actionsDivider, fen, manual, automatic], spacing: 5)
         for view in advanced.arrangedSubviews {
             view.widthAnchor.constraint(equalToConstant: Self.width - 30).isActive = true
         }
