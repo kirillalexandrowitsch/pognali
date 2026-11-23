@@ -15,6 +15,10 @@ public struct PositionTracker {
         unresolved = nil
     }
 
+    public func shouldRecheckTurn(_ hint: Side?) -> Bool {
+        recoveredFromBoard && moves.isEmpty && hint != nil && hint != position?.turn
+    }
+
     public mutating func observe(_ board: [Piece?], turn: Side? = nil) -> Position? {
         let position = self.position ?? .initial
         func matches(_ position: Position) -> Bool {
@@ -61,26 +65,37 @@ public struct PositionTracker {
         let preferred = observation.labeledBottom ?? bottom ?? observation.likelyBottom
         let orientations = observation.labeledBottom == nil ? [preferred, preferred.opposite] : [preferred]
         for side in orientations {
-            if observe(observation.position(bottom: side), turn: observation.turnHint) != nil {
+            let board = observation.position(bottom: side)
+            // A snapshot can have been taken before the highlight caught up.
+            if position?.board == board, shouldRecheckTurn(observation.turnHint),
+               let corrected = observation.highlightedPosition(board: board, bottom: side) {
+                recover(to: corrected)
+                return side
+            }
+            if observe(board) != nil {
                 unresolved = nil
                 return side
             }
         }
 
         for side in orientations {
-            let candidates = observation.snapshotPositions(bottom: side)
-            if candidates.count == 1, let position = candidates.first {
-                reset(to: position)
-                recoveredFromBoard = true
-                return side
-            }
             if let unresolved, let recovered = Self.bridge(from: unresolved, to: observation, bottom: side) {
                 self = recovered
+                return side
+            }
+            let candidates = observation.snapshotPositions(bottom: side)
+            if candidates.count == 1, let position = candidates.first {
+                recover(to: position)
                 return side
             }
         }
         unresolved = observation
         return nil
+    }
+
+    private mutating func recover(to position: Position) {
+        reset(to: position)
+        recoveredFromBoard = true
     }
 
     private static func bridge(from previous: ObservedBoard, to observed: ObservedBoard,
@@ -92,7 +107,10 @@ public struct PositionTracker {
         for position in previousOptions {
             var candidate = PositionTracker()
             candidate.reset(to: position)
-            if candidate.observe(board, turn: observed.turnHint) != nil { matches.append(candidate) }
+            if candidate.observe(board) != nil { matches.append(candidate) }
+        }
+        if matches.count > 1, let last = observed.lastMove(bottom: bottom) {
+            matches = matches.filter { $0.moves.last?.from == last.from && $0.moves.last?.to == last.to }
         }
         guard matches.count == 1, var match = matches.first else { return nil }
         match.recoveredFromBoard = true
@@ -103,20 +121,18 @@ public struct PositionTracker {
 private extension ObservedBoard {
     func snapshotPositions(bottom: Side) -> [Position] {
         let board = position(bottom: bottom)
-        if let last = lastMove(bottom: bottom) {
-            let mover = last.piece.side
-            let advance = (last.to.rank - last.from.rank) * mover.direction
-            if last.piece.kind == .pawn, !(1...2).contains(advance) { return [] }
-            let doublePush = last.piece.kind == .pawn && last.from.file == last.to.file &&
-                last.from.rank == mover.homeRank + mover.direction &&
-                last.to.rank == last.from.rank + 2 * mover.direction
-            let enPassant = doublePush ? last.from.offset(0, mover.direction).flatMap {
-                board[$0.index] == nil ? $0 : nil
-            } : nil
-            if let position = Position(board: board, turn: mover.opposite, enPassant: enPassant) {
-                return [position]
-            }
-        }
+        if let position = highlightedPosition(board: board, bottom: bottom) { return [position] }
         return [Side.white, .black].compactMap { Position(board: board, turn: $0) }
+    }
+
+    func highlightedPosition(board: [Piece?], bottom: Side) -> Position? {
+        guard let last = lastMove(bottom: bottom) else { return nil }
+        let mover = last.piece.side
+        let doublePush = last.piece.kind == .pawn &&
+            abs(last.to.rank - last.from.rank) == 2 && last.from.file == last.to.file
+        let enPassant = doublePush ? last.from.offset(0, mover.direction) : nil
+        guard let position = Position(board: board, turn: mover.opposite, enPassant: enPassant),
+              position.canFollowHighlightedMove(from: last.from, to: last.to) else { return nil }
+        return position
     }
 }
