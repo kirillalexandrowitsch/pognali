@@ -7,6 +7,7 @@ import ScreenCaptureKit
 struct SharedWindowFrame: Sendable {
     let image: CGImage
     let windowID: CGWindowID
+    let geometry: WindowFrameGeometry
 }
 
 @MainActor
@@ -71,15 +72,18 @@ final class SharedWindowCapture: NSObject, SCContentSharingPickerObserver, SCStr
             completeSelection("Выбери одно окно браузера")
             return
         }
-        let size = filter.contentRect.size
-        guard size.width > 0, size.height > 0 else {
+        let contentSize = filter.contentRect.size
+        guard contentSize.width > 0, contentSize.height > 0 else {
             completeSelection("Окно закрыто. Выбери его снова")
             return
         }
+        // The filter size can be fractional. Rounding down by a pixel rescales the entire image.
+        let size = CGSize(width: max(contentSize.width, window.frame.width),
+                          height: max(contentSize.height, window.frame.height))
         let config = SCStreamConfiguration()
         let scale = CGFloat(filter.pointPixelScale) * min(1, 1600 / max(size.width, size.height))
-        config.width = Int((size.width * scale).rounded())
-        config.height = Int((size.height * scale).rounded())
+        config.width = Int((size.width * scale).rounded(.up))
+        config.height = Int((size.height * scale).rounded(.up))
         config.captureResolution = .best
         config.minimumFrameInterval = CMTime(value: 1, timescale: 5)
         config.queueDepth = 3
@@ -183,20 +187,24 @@ private final class WindowFrameOutput: NSObject, SCStreamOutput, @unchecked Send
         }
         guard let buffer = sample.imageBuffer else { return }
         let image = CIImage(cvPixelBuffer: buffer)
-        let covered: CGRect
-        if let rectData = attachments[.contentRect] as? NSDictionary,
-           let rect = CGRect(dictionaryRepresentation: rectData as CFDictionary),
-           let scale = attachments[.scaleFactor] as? CGFloat, scale > 0 {
-            covered = CGRect(x: rect.minX * scale, y: image.extent.height - rect.maxY * scale,
-                             width: rect.width * scale, height: rect.height * scale)
-                .intersection(image.extent)
-        } else {
-            covered = image.extent
+        func rect(_ key: SCStreamFrameInfo) -> CGRect? {
+            guard let data = attachments[key] as? NSDictionary,
+                  let rect = CGRect(dictionaryRepresentation: data as CFDictionary),
+                  !rect.isEmpty, !rect.isInfinite else { return nil }
+            return rect
         }
-        guard covered.width > 0, covered.height > 0, let captured = context.createCGImage(image, from: covered)
-        else { return }
+        let backingScale = attachments[.scaleFactor] as? CGFloat ?? 0
+        let geometry = WindowFrameGeometry(imageSize: image.extent.size,
+                                           contentRect: backingScale > 0 ? rect(.contentRect) : nil,
+                                           backingScale: backingScale,
+                                           screenRect: rect(.screenRect),
+                                           contentScale: attachments[.contentScale] as? CGFloat ?? 1)
+        let crop = geometry.crop
+        let imageCrop = CGRect(x: crop.minX, y: image.extent.height - crop.maxY,
+                               width: crop.width, height: crop.height)
+        guard !crop.isEmpty, let captured = context.createCGImage(image, from: imageCrop) else { return }
         lock.lock()
-        frame = SharedWindowFrame(image: captured, windowID: windowID)
+        frame = SharedWindowFrame(image: captured, windowID: windowID, geometry: geometry)
         lock.unlock()
     }
 }

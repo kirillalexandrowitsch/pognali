@@ -39,6 +39,19 @@ final class BoardOverlayTests: XCTestCase {
     }
 
     @MainActor
+    func testResampledOverlayCoversTheCellsFromTheReportedScreenshot() throws {
+        let move = try XCTUnwrap(Move(uci: "e2e4"))
+        let board = NSRect(x: -583, y: -173.5, width: 1408, height: 1405)
+        let frames = BoardOverlay.frames(for: move, bottom: .white, boardInBacking: board,
+                                         marginInBacking: CGSize(width: 1.001, height: 1.001))
+        let photographedOrigin = NSRect(x: 120, y: 0, width: 176, height: 176)
+        let photographedDestination = photographedOrigin.offsetBy(dx: 0, dy: 352)
+
+        XCTAssertTrue(frames.origin.contains(photographedOrigin))
+        XCTAssertTrue(frames.destination.contains(photographedDestination))
+    }
+
+    @MainActor
     func testResizedDestinationRendersAnEvenBorderAndTransparentCenter() throws {
         _ = NSApplication.shared
         let square = BoardSquarePanel(tint: 0)

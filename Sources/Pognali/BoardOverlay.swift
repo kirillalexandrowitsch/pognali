@@ -27,7 +27,8 @@ final class BoardOverlay {
     func show(_ move: Move, bottom: Side, region: ScreenRegion) {
         guard let screen = NSScreen.forDisplay(region.displayID) else { hide(); return }
         let board = screen.convertRectToBacking(screen.rect(for: region))
-        let frames = Self.frames(for: move, bottom: bottom, boardInBacking: board)
+        let margin = screen.convertRectToBacking(NSRect(origin: .zero, size: region.coverageMargin)).size
+        let frames = Self.frames(for: move, bottom: bottom, boardInBacking: board, marginInBacking: margin)
         let originRect = screen.convertRectFromBacking(frames.origin)
         let destinationRect = screen.convertRectFromBacking(frames.destination)
         guard min(originRect.width, originRect.height, destinationRect.width, destinationRect.height) >= 8
@@ -41,7 +42,7 @@ final class BoardOverlay {
         if destination.isVisible { destination.orderOut(nil) }
     }
 
-    static func frames(for move: Move, bottom: Side, boardInBacking board: NSRect)
+    static func frames(for move: Move, bottom: Side, boardInBacking board: NSRect, marginInBacking margin: CGSize = .zero)
         -> (origin: NSRect, destination: NSRect) {
         let geometry = BoardGeometry(rect: NSRect(x: 0, y: 0, width: 1, height: 1))
 
@@ -53,6 +54,7 @@ final class BoardOverlay {
             let bottom = (board.maxY - cell.maxY * board.height).rounded()
             let top = (board.maxY - cell.minY * board.height).rounded()
             return NSRect(x: left, y: bottom, width: right - left, height: top - bottom)
+                .insetBy(dx: -margin.width.rounded(.up), dy: -margin.height.rounded(.up))
         }
 
         return (frame(for: move.from), frame(for: move.to))
