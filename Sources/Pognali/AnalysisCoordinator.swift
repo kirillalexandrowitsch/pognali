@@ -31,6 +31,7 @@ final class AnalysisCoordinator {
     private var activeSearch: ActiveSearch?
     private var bestMove: Move?
     private var bestDepth = 0
+    private var engineError: String?
     private var loop: Task<Void, Never>?
     private var scanTimer: Task<Void, Never>?
     private var scanUpdates: AsyncStream<Void>.Continuation?
@@ -288,7 +289,11 @@ final class AnalysisCoordinator {
         let tracker = boardSession.tracker
         guard let current, let base = tracker.base, let sourceWindow else { return }
         if !model.analysisEnabled {
-            status("Board found", "You can turn on auto analysis", available: true)
+            if let engineError {
+                status("Stockfish unavailable", engineError, available: true)
+            } else {
+                status("Board found", "You can turn on auto analysis", available: true)
+            }
             return
         }
         guard !current.legalMoves().isEmpty else {
@@ -303,6 +308,7 @@ final class AnalysisCoordinator {
 
     private func analysisToggled(_ enabled: Bool) {
         guard enabled == model.analysisEnabled else { return }
+        if enabled { engineError = nil }
         invalidateAnalysis()
         refresh()
     }
@@ -359,6 +365,7 @@ final class AnalysisCoordinator {
     }
 
     private func engineFailed(_ message: String) {
+        engineError = message
         if model.analysisEnabled { model.analysisEnabled = false }
         invalidateAnalysis()
         status("Stockfish unavailable", message, available: current != nil)
