@@ -2,7 +2,7 @@ import ChessCore
 import Darwin
 import Foundation
 
-struct SearchRequest: Equatable {
+struct SearchRequest: Equatable, Sendable {
     let id: UUID
     let base: Position
     let moves: [Move]
@@ -10,6 +10,77 @@ struct SearchRequest: Equatable {
     var positionCommand: String {
         let command = "position fen \(base.fen)"
         return moves.isEmpty ? command : command + " moves " + moves.map(\.uci).joined(separator: " ")
+    }
+}
+
+private enum EngineEvent: Sendable {
+    case handshake, ready, rejectedPosition
+    case info(EngineOutput)
+    case bestMove(Move?)
+
+    init?(_ line: String) {
+        switch line {
+        case "uciok": self = .handshake
+        case "readyok": self = .ready
+        case let line where line.hasPrefix("info string CRITICAL ERROR"): self = .rejectedPosition
+        case let line where line.hasPrefix("bestmove "):
+            guard let token = line.split(separator: " ").dropFirst().first else { return nil }
+            if token == "(none)" || token == "0000" {
+                self = .bestMove(nil)
+            } else if let move = Move(uci: token) {
+                self = .bestMove(move)
+            } else {
+                return nil
+            }
+        default:
+            guard line.hasPrefix("info "), let info = EngineOutput(info: line) else { return nil }
+            self = .info(info)
+        }
+    }
+}
+
+private final class EngineOutputReader: @unchecked Sendable {
+    enum Failure: Error { case oversizedLine, backlog }
+    typealias Continuation = AsyncThrowingStream<EngineEvent, Error>.Continuation
+
+    private let lock = NSLock()
+    private var line = Data()
+    private let maximumLineLength = 16_384
+
+    func read(_ handle: FileHandle, into continuation: Continuation) {
+        let done = lock.withLock {
+            let bytes = handle.availableData
+            guard !bytes.isEmpty else {
+                continuation.finish()
+                return true
+            }
+            var start = bytes.startIndex
+            while start < bytes.endIndex {
+                let newline = bytes[start...].firstIndex(of: 10)
+                let end = newline ?? bytes.endIndex
+                guard line.count + end - start <= maximumLineLength else {
+                    continuation.finish(throwing: Failure.oversizedLine)
+                    return true
+                }
+                line.append(contentsOf: bytes[start..<end])
+                guard let newline else { return false }
+                if let event = EngineEvent(String(decoding: line, as: UTF8.self)
+                    .trimmingCharacters(in: .whitespacesAndNewlines)) {
+                    switch continuation.yield(event) {
+                    case .enqueued: break
+                    case .dropped:
+                        continuation.finish(throwing: Failure.backlog)
+                        return true
+                    case .terminated: return true
+                    @unknown default: return true
+                    }
+                }
+                line.removeAll(keepingCapacity: true)
+                start = newline + 1
+            }
+            return false
+        }
+        if done { handle.readabilityHandler = nil }
     }
 }
 
@@ -30,7 +101,7 @@ final class Stockfish {
     private var input: Pipe?
     private var output: Pipe?
     private var writer: DispatchQueue?
-    private var received = Data()
+    private var reading: Task<Void, Never>?
     private var desired: SearchRequest?
     private let executable: URL
     private let timeouts: Timeouts
@@ -46,9 +117,11 @@ final class Stockfish {
     }
 
     nonisolated static var bundledExecutable: URL {
+        #if DEBUG
         if let path = ProcessInfo.processInfo.environment["POGNALI_STOCKFISH"] {
             return URL(fileURLWithPath: path)
         }
+        #endif
         return Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/stockfish")
     }
 
@@ -77,22 +150,17 @@ final class Stockfish {
         discardProcess()
     }
 
-    private func discardProcess(force: Bool = false) {
+    private func discardProcess() {
         transition(to: .stopped)
         let current = process
         process = nil
+        reading?.cancel()
+        reading = nil
         output?.fileHandleForReading.readabilityHandler = nil
-        if let current, current.isRunning {
-            if force {
-                kill(current.processIdentifier, SIGKILL)
-            } else {
-                current.terminate()
-            }
-        }
+        if let current, current.isRunning { kill(current.processIdentifier, SIGKILL) }
         input = nil
         output = nil
         writer = nil
-        received.removeAll()
     }
 
     private func launch() {
@@ -117,21 +185,23 @@ final class Stockfish {
         self.output = output
         writer = DispatchQueue(label: "io.github.kirillalexandrowitsch.pognali.stockfish")
 
-        output.fileHandleForReading.readabilityHandler = { [weak self, weak process] reader in
-            let bytes = reader.availableData
-            if bytes.isEmpty {
-                reader.readabilityHandler = nil
-                return
-            }
-            DispatchQueue.main.async {
-                guard let self, let process, self.process === process else { return }
-                self.consume(bytes)
-            }
+        let reader = EngineOutputReader()
+        let (events, continuation) = AsyncThrowingStream<EngineEvent, Error>
+            .makeStream(bufferingPolicy: .bufferingOldest(128))
+        output.fileHandleForReading.readabilityHandler = { handle in
+            reader.read(handle, into: continuation)
         }
-        process.terminationHandler = { [weak self] ended in
-            DispatchQueue.main.async {
-                guard self?.process === ended else { return }
-                self?.recover("Stockfish завершил работу. Включи автоанализ снова.")
+        reading = Task { [weak self, weak process] in
+            do {
+                for try await event in events {
+                    guard let self, let process, self.process === process, !Task.isCancelled else { return }
+                    self.handle(event)
+                }
+                guard let self, let process, self.process === process, !Task.isCancelled else { return }
+                self.recover("Stockfish завершил работу. Включи автоанализ снова.", reason: "closed output")
+            } catch {
+                guard let self, let process, self.process === process, !Task.isCancelled else { return }
+                self.recover("Связь со Stockfish прервалась.", reason: "invalid or excessive output")
             }
         }
 
@@ -144,23 +214,11 @@ final class Stockfish {
         }
     }
 
-    private func consume(_ data: Data) {
-        received.append(data)
-        while let end = received.firstIndex(of: 10) {
-            let line = String(decoding: received.prefix(upTo: end), as: UTF8.self)
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-            received.removeSubrange(...end)
-            handle(line)
-        }
-    }
-
-    private func handle(_ line: String) {
-        if line.hasPrefix("info string CRITICAL ERROR") {
+    private func handle(_ event: EngineEvent) {
+        switch (phase, event) {
+        case (_, .rejectedPosition):
             fail("Stockfish отклонил позицию. Вернись к стартовой позиции.")
-            return
-        }
-        switch phase {
-        case .handshake where line == "uciok":
+        case (.handshake, .handshake):
             transition(to: .preparing, timeout: timeouts.startup)
             let threads = min(4, max(1, ProcessInfo.processInfo.activeProcessorCount - 2))
             send("setoption name Threads value \(threads)")
@@ -169,19 +227,16 @@ final class Stockfish {
             send("setoption name Skill Level value 20")
             send("setoption name MultiPV value 1")
             send("isready")
-        case .preparing where line == "readyok":
+        case (.preparing, .ready):
             transition(to: .ready)
             startPendingSearch()
-        case .searching(let id):
-            if line.hasPrefix("bestmove ") {
-                let move = line.split(separator: " ").dropFirst().first.flatMap { Move(uci: $0) }
-                transition(to: .ready)
-                recoveryAttempted = false
-                onBestMove(id, move)
-            } else if let result = EngineOutput(info: line) {
-                onLine(id, result)
-            }
-        case .stopping where line.hasPrefix("bestmove "):
+        case (.searching(let id), .bestMove(let move)):
+            transition(to: .ready)
+            recoveryAttempted = false
+            onBestMove(id, move)
+        case (.searching(let id), .info(let result)):
+            onLine(id, result)
+        case (.stopping, .bestMove):
             transition(to: .ready)
             recoveryAttempted = false
             startPendingSearch()
@@ -193,19 +248,22 @@ final class Stockfish {
     private func startPendingSearch() {
         guard case .ready = phase, let desired else { return }
         transition(to: .searching(desired.id), timeout: timeouts.search)
-        send(desired.positionCommand)
-        send("go movetime 2500")
+        send { desired.positionCommand + "\ngo movetime 2500" }
     }
 
     private func send(_ command: String) {
+        send { command }
+    }
+
+    private func send(_ command: @escaping @Sendable () -> String) {
         guard let handle = input?.fileHandleForWriting, let writer, let process else { return }
         writer.async { [weak self, weak process] in
             do {
-                try handle.write(contentsOf: Data((command + "\n").utf8))
+                try handle.write(contentsOf: Data((command() + "\n").utf8))
             } catch {
                 DispatchQueue.main.async { [weak self, weak process] in
                     guard let self, let process, self.process === process else { return }
-                    self.recover("Связь со Stockfish прервалась.")
+                    self.recover("Связь со Stockfish прервалась.", reason: "write failure")
                 }
             }
         }
@@ -223,14 +281,15 @@ final class Stockfish {
                 return
             }
             guard !Task.isCancelled else { return }
-            self?.recover("Stockfish не ответил. Включи автоанализ снова.")
+            self?.recover("Stockfish не ответил. Включи автоанализ снова.", reason: "timeout")
         }
     }
 
-    private func recover(_ message: String) {
+    private func recover(_ message: String, reason: StaticString) {
         if case .ready = phase { desired = nil }
-        discardProcess(force: true)
+        discardProcess()
         guard desired != nil else { return }
+        Diagnostics.engine.debug("Engine recovery: \(String(describing: reason), privacy: .public)")
         guard !recoveryAttempted else {
             fail(message)
             return

@@ -5,6 +5,42 @@ import XCTest
 
 final class StockfishTests: XCTestCase {
     @MainActor
+    func testRestartsAfterAnOversizedUnterminatedLineAndParsesSplitOutput() async throws {
+        let fixture = try makeEngine(responses: """
+          uci) echo uciok ;;
+          isready) echo readyok ;;
+          go*)
+            if [ "$launch" -eq 1 ]; then
+              head -c 17000 /dev/zero | tr '\\000' x
+            else
+              printf 'info depth 8 score cp 20 pv e2'
+              sleep 0.02
+              printf 'e4\\nbestmove e2e4\\n'
+            fi ;;
+        """)
+        defer { try? FileManager.default.removeItem(at: fixture.deletingLastPathComponent()) }
+        let engine = makeStockfish(fixture)
+        defer { engine.close() }
+        let request = SearchRequest(id: UUID(), base: .initial, moves: [])
+        let info = expectation(description: "Split principal variation parsed")
+        let finished = expectation(description: "Restarted engine returned the final move")
+        engine.onLine = { id, output in
+            XCTAssertEqual(id, request.id)
+            XCTAssertEqual(output.line.first?.uci, "e2e4")
+            info.fulfill()
+        }
+        engine.onBestMove = { id, move in
+            XCTAssertEqual(id, request.id)
+            XCTAssertEqual(move?.uci, "e2e4")
+            finished.fulfill()
+        }
+        engine.onError = { message in XCTFail(message) }
+        engine.analyze(request)
+        await fulfillment(of: [info, finished], timeout: 5, enforceOrder: true)
+        XCTAssertEqual(try launchCount(fixture), 2)
+    }
+
+    @MainActor
     func testRestartsEngineWhenReadyReplyIsMissing() async throws {
         let fixture = try makeEngine(responses: """
           uci) echo uciok ;;
