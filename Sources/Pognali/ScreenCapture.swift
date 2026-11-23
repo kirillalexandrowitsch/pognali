@@ -47,6 +47,36 @@ actor ScreenCapture {
         return nil
     }
 
+    func read(shared frame: SharedWindowFrame, manual: ScreenRegion?) -> ScreenReading? {
+        let windows = CGWindowListCopyWindowInfo(.optionIncludingWindow, frame.windowID)
+            as? [[String: Any]]
+        guard let window = windows?.first,
+              window[kCGWindowIsOnscreen as String] as? Bool == true,
+              let bounds = window[kCGWindowBounds as String] as? NSDictionary,
+              let windowRect = CGRect(dictionaryRepresentation: bounds as CFDictionary),
+              let raster = Raster(image: frame.image),
+              windowRect.width > 0, windowRect.height > 0 else { return nil }
+
+        let imageRect = CGRect(x: 0, y: 0, width: raster.width, height: raster.height)
+        let manualRect = manual.map {
+            let onScreen = CaptureGeometry.project($0.normalized, into: CGDisplayBounds($0.displayID))
+            return CaptureGeometry.project(CaptureGeometry.normalize(onScreen, in: windowRect), into: imageRect)
+        }
+        guard let geometry = vision.findBoard(in: raster, manual: manualRect) else { return nil }
+        let onScreen = CaptureGeometry.project(CaptureGeometry.normalize(geometry.rect, in: imageRect),
+                                               into: windowRect)
+        var count: UInt32 = 0
+        guard CGGetDisplaysWithRect(onScreen, 0, nil, &count) == .success, count > 0 else { return nil }
+        var displays = [CGDirectDisplayID](repeating: 0, count: Int(count))
+        guard CGGetDisplaysWithRect(onScreen, count, &displays, &count) == .success,
+              let displayID = displays.prefix(Int(count)).first(where: {
+                  CGDisplayBounds($0).insetBy(dx: -2, dy: -2).contains(onScreen)
+              }) else { return nil }
+        let region = ScreenRegion(displayID: displayID,
+                                  normalized: CaptureGeometry.normalize(onScreen, in: CGDisplayBounds(displayID)))
+        return ScreenReading(region: region, board: vision.recognize(in: raster, geometry: geometry))
+    }
+
     private func availableSources() async throws -> SCShareableContent {
         if let sources, Date() < expires { return sources }
         let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
