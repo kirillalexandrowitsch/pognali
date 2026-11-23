@@ -211,7 +211,7 @@ final class AnalysisCoordinator {
 
         let orientation = observed.labeledBottom ?? bottom ?? observed.likelyBottom
         if let position = tracker.position, position.board == observed.position(bottom: orientation),
-           turn == nil || position.turn == turn {
+           !tracker.shouldRecheckTurn(turn) || repeatCount > 2 {
             bottom = orientation
             show(position)
             return

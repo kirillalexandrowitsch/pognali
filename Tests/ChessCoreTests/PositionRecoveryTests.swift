@@ -46,6 +46,75 @@ final class PositionRecoveryTests: XCTestCase {
         XCTAssertEqual(tracker.position?.turn, .white)
     }
 
+    func testKeepsVerifiedMovesWhenTheHighlightLagsBehindThePieces() throws {
+        let line = try replay(["e2e4", "e7e5", "g1f3", "b8c6"])
+        var tracker = PositionTracker()
+        let first = line[0]
+        XCTAssertEqual(tracker.observe(observation(first.position, bottom: .white, last: first.move),
+                                       bottom: .white), .white)
+
+        for index in [1, 3] {
+            let entry = line[index]
+            let stale = observation(entry.position, bottom: .white, last: first.move)
+            XCTAssertEqual(stale.turnHint, .black)
+            for _ in 0..<2 {
+                XCTAssertEqual(tracker.observe(stale, bottom: .white), .white)
+                XCTAssertEqual(tracker.position, entry.position)
+            }
+        }
+        XCTAssertEqual(tracker.base, .initial)
+        XCTAssertEqual(tracker.moves, line.map(\.move))
+    }
+
+    func testCorrectsSnapshotWhenTheHighlightCatchesUpOnTheSameBoard() throws {
+        let line = try replay(["e2e4", "e7e5", "g1f3", "b8c6"])
+        let entry = line[3]
+        var tracker = PositionTracker()
+
+        let stale = observation(entry.position, bottom: .white, last: line[2].move)
+        XCTAssertEqual(tracker.observe(stale, bottom: .white), .white)
+        XCTAssertEqual(tracker.position?.turn, .black)
+        XCTAssertTrue(tracker.shouldRecheckTurn(.white))
+
+        let updated = observation(entry.position, bottom: .white, last: entry.move)
+        XCTAssertEqual(tracker.observe(updated, bottom: .white), .white)
+        XCTAssertEqual(tracker.position?.turn, .white)
+        XCTAssertEqual(tracker.position?.board, entry.position.board)
+    }
+
+    func testInfersTurnFromNextMoveEvenWithAStaleHighlight() throws {
+        let line = try replay(["e2e4", "e7e5", "g1f3", "b8c6", "f1b5", "a7a6"])
+        var tracker = PositionTracker()
+        XCTAssertNil(tracker.observe(observation(line[4].position, bottom: .white), bottom: .white))
+        let stale = observation(line[5].position, bottom: .white, last: line[4].move)
+        XCTAssertEqual(tracker.observe(stale, bottom: .white), .white)
+        XCTAssertEqual(tracker.position?.turn, .white)
+        XCTAssertEqual(tracker.moves, [line[5].move])
+    }
+
+    func testRejectsHighlightedMoveWithABlockedPath() throws {
+        let position = try XCTUnwrap(Position(fen: "r3k3/p7/8/8/8/8/8/4K3 w - - 0 42"))
+        let impossible = try XCTUnwrap(Move(uci: "a5a8"))
+        var tracker = PositionTracker()
+        XCTAssertNil(tracker.observe(observation(position, bottom: .white, last: impossible), bottom: .white))
+        XCTAssertNil(tracker.position)
+    }
+
+    func testRecoversFromHighlightedCastlingAndPromotion() throws {
+        let examples = [
+            ("5rk1/8/8/8/8/8/8/R3K3 w - - 0 42", "e8g8"),
+            ("Q7/8/4k3/8/8/8/8/4K3 b - - 0 42", "b7a8q")
+        ]
+        for (fen, uci) in examples {
+            let position = try XCTUnwrap(Position(fen: fen))
+            let move = try XCTUnwrap(Move(uci: uci[...]))
+            var tracker = PositionTracker()
+            XCTAssertEqual(tracker.observe(observation(position, bottom: .black, last: move),
+                                           bottom: .black), .black)
+            XCTAssertEqual(tracker.position?.turn, position.turn)
+        }
+    }
+
     func testReturningToTheStartingLayoutKeepsTheVerifiedMoves() throws {
         let line = try replay(["g1f3", "g8f6", "f3g1", "f6g8"])
         var tracker = PositionTracker()

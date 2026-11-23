@@ -212,6 +212,40 @@ public struct Position: Equatable, Sendable {
         return next.isInCheck(turn) ? nil : next
     }
 
+    func canFollowHighlightedMove(from: Square, to: Square) -> Bool {
+        guard piece(at: from) == nil, let piece = piece(at: to), piece.side == turn.opposite else {
+            return false
+        }
+
+        var previous = self
+        previous.turn = piece.side
+        previous.enPassant = nil
+        if piece.kind == .king, abs(to.file - from.file) == 2 {
+            let kingSide = to.file > from.file
+            let rook = Piece(side: piece.side, kind: .rook)
+            let corner = piece.side.homeRank * 8 + (kingSide ? 7 : 0)
+            let crossing = piece.side.homeRank * 8 + (kingSide ? 5 : 3)
+            guard board[corner] == nil, board[crossing] == rook else { return false }
+            previous.board[corner] = rook
+            previous.board[crossing] = nil
+            previous.castle.insert(right(for: piece.side, kingSide: kingSide))
+        }
+
+        func replays(as kind: PieceKind, promotion: PieceKind? = nil) -> Bool {
+            guard kind != .pawn || (1...6).contains(from.rank) else { return false }
+            previous.board[from.index] = Piece(side: piece.side, kind: kind)
+            // A diagonal pawn move needs a captured piece on the destination
+            // for the replay. Its type is immaterial to the resulting board.
+            previous.board[to.index] = kind == .pawn && from.file != to.file
+                ? Piece(side: turn, kind: .knight) : nil
+            return previous.playing(Move(from: from, to: to, promotion: promotion))?.board == board
+        }
+
+        if replays(as: piece.kind) { return true }
+        return Move.promotions.contains(piece.kind) && to.rank == piece.side.opposite.homeRank &&
+            replays(as: .pawn, promotion: piece.kind)
+    }
+
     public func continuation(_ line: [Move], includeMoveNumbers: Bool = true) -> String {
         var position = self
         var tokens = [String]()
