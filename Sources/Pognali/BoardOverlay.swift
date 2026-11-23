@@ -22,14 +22,17 @@ extension NSScreen {
 @MainActor
 final class BoardOverlay {
     private let origin = BoardSquarePanel(tint: 0.12)
-    private let destination = BoardSquarePanel(tint: 0.42)
+    private let destination = BoardSquarePanel(tint: 0)
 
     func show(_ move: Move, bottom: Side, region: ScreenRegion) {
         guard let screen = NSScreen.forDisplay(region.displayID) else { hide(); return }
-        let frames = Self.frames(for: move, bottom: bottom, board: screen.rect(for: region))
-        guard frames.origin.width >= 4, frames.destination.height >= 4 else { hide(); return }
-        origin.show(in: frames.origin)
-        destination.show(in: frames.destination)
+        let board = screen.convertRectToBacking(screen.rect(for: region))
+        let frames = Self.frames(for: move, bottom: bottom, boardInBacking: board)
+        let originRect = screen.convertRectFromBacking(frames.origin)
+        let destinationRect = screen.convertRectFromBacking(frames.destination)
+        guard originRect.width >= 8 else { hide(); return }
+        origin.show(in: originRect)
+        destination.show(in: destinationRect)
     }
 
     func hide() {
@@ -37,13 +40,16 @@ final class BoardOverlay {
         if destination.isVisible { destination.orderOut(nil) }
     }
 
-    static func frames(for move: Move, bottom: Side, board: NSRect) -> (origin: NSRect, destination: NSRect) {
+    static func frames(for move: Move, bottom: Side, boardInBacking board: NSRect)
+        -> (origin: NSRect, destination: NSRect) {
         let geometry = BoardGeometry(rect: NSRect(origin: .zero, size: board.size))
+        let side = (min(board.width, board.height) / 8).rounded(.down)
 
         func frame(for square: Square) -> NSRect {
             let cell = geometry.cell(square: square, bottom: bottom)
-            return NSRect(x: board.minX + cell.minX, y: board.maxY - cell.maxY,
-                          width: cell.width, height: cell.height).insetBy(dx: 2, dy: 2)
+            return NSRect(x: (board.minX + cell.midX - side / 2).rounded(),
+                          y: (board.maxY - cell.midY - side / 2).rounded(),
+                          width: side, height: side)
         }
 
         return (frame(for: move.from), frame(for: move.to))
@@ -51,6 +57,8 @@ final class BoardOverlay {
 }
 
 final class BoardSquarePanel: NSPanel {
+    private let outline = CALayer()
+
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
 
@@ -66,19 +74,30 @@ final class BoardSquarePanel: NSPanel {
         isReleasedWhenClosed = false
         animationBehavior = .none
 
-        let square = NSView(frame: initialFrame)
-        square.wantsLayer = true
-        square.layer?.backgroundColor = NSColor.black.withAlphaComponent(tint).cgColor
-        square.layer?.borderColor = NSColor.black.cgColor
-        square.layer?.borderWidth = 3
-        contentView = square
+        let canvas = NSView(frame: initialFrame)
+        canvas.wantsLayer = true
+        outline.frame = canvas.bounds
+        outline.backgroundColor = NSColor.black.withAlphaComponent(tint).cgColor
+        outline.borderColor = NSColor.black.cgColor
+        outline.borderWidth = 3
+        canvas.layer?.addSublayer(outline)
+        contentView = canvas
     }
 
     func show(in rect: NSRect) {
-        if frame != rect {
-            setFrame(rect, display: true)
-            contentView?.layer?.borderWidth = min(4, max(2, rect.width * 0.045))
-        }
+        setOutlineFrame(rect)
         if !isVisible || !isOnActiveSpace { orderFrontRegardless() }
+    }
+
+    func setOutlineFrame(_ rect: NSRect) {
+        // AppKit rounds the window to whole points. Draw inside it at the exact backing pixel offset.
+        let windowRect = rect.integral
+        let localRect = rect.offsetBy(dx: -windowRect.minX, dy: -windowRect.minY)
+        guard frame != windowRect || outline.frame != localRect else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        if frame != windowRect { setFrame(windowRect, display: false) }
+        outline.frame = localRect
+        CATransaction.commit()
     }
 }
