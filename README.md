@@ -5,11 +5,13 @@ A local chess assistant for Apple Silicon and macOS 14 or later. The white panel
 ## Getting started
 
 1. Open **Pognali.app**. A local build puts it in the **dist** directory.
-2. Click **Allow** and grant the app screen recording permission in macOS settings. If macOS asks you to restart the app, close and reopen it.
-3. Start a practice game against a bot on Chess.com from the initial position. Use the green board and standard Neo pieces. Keep the entire board visible on a built-in or connected display.
+2. If prompted, click **Choose window**, select the browser window in the macOS picker, and confirm. Access lasts until capture ends. For macOS 14–15.1, use the system screen recording permission.
+3. Open a Chess.com analysis board or start a practice game against a bot from the initial position. Use the green board and standard Neo pieces. Keep the entire board visible on a built-in or connected display.
 4. Turn on **Auto analysis**. Analysis starts when the app finds the board. A new recommendation appears automatically on your turn.
 
 The panel stays above other windows, including in full-screen Spaces. In the **⋯** menu, you can show the evaluation, change the panel transparency, select the board area, or resume automatic detection. If you start partway through a game and the visible position cannot be recovered from tracked moves, paste its full FEN string from the clipboard. The app checks that the FEN pieces match the board before analyzing.
+
+The system window picker captures the selected window. If the current build already has screen recording permission, the app can also find the board automatically on connected displays. The local signature changes when the app is updated, so an enabled entry in System Settings can still belong to an earlier build.
 
 Screen capture, image processing, and Stockfish run locally on your Mac. Use hints in bot practice and other modes where the platform permits engine assistance.
 
