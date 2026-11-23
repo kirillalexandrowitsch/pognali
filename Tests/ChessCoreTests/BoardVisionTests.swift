@@ -21,7 +21,32 @@ final class BoardVisionTests: XCTestCase {
         XCTAssertEqual(geometry.cell(square: e4, bottom: .black).origin, CGPoint(x: 300, y: 300))
     }
 
-    private func makeRaster(drawBoard: Bool) throws -> Raster {
+    func testDetectsBothLastMoveHighlightColors() throws {
+        let marks = [24, 27]
+        let raster = try makeRaster(drawBoard: true, highlighted: marks)
+        let found = try XCTUnwrap(BoardVision().findBoard(in: raster))
+        let detected = (0..<64).filter { index in
+            let column = index % 8, row = index / 8
+            return raster.isHighlighted(found.cell(column: column, row: row),
+                                        expected: (column + row).isMultiple(of: 2) ? 1 : 2)
+        }
+        XCTAssertEqual(detected, marks)
+    }
+
+    func testReadsTheCornerEightForEitherOrientation() throws {
+        for bottom in [Side.white, .black] {
+            let raster = try makeRaster(drawBoard: true, eightOn: bottom)
+            let found = try XCTUnwrap(BoardVision().findBoard(in: raster))
+            let row = bottom == .white ? 0 : 7
+            let other = 7 - row
+            XCTAssertEqual(raster.cornerRank(in: found.cell(column: 0, row: row),
+                                             foreground: row == 0 ? 2 : 1), 8)
+            XCTAssertNil(raster.cornerRank(in: found.cell(column: 0, row: other),
+                                           foreground: other == 0 ? 2 : 1))
+        }
+    }
+
+    private func makeRaster(drawBoard: Bool, highlighted: [Int] = [], eightOn: Side? = nil) throws -> Raster {
         let color = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
         let context = try XCTUnwrap(CGContext(data: nil, width: 550, height: 422, bitsPerComponent: 8,
                                              bytesPerRow: 550 * 4, space: color,
@@ -31,12 +56,33 @@ final class BoardVisionTests: XCTestCase {
         if drawBoard {
             for row in 0..<8 {
                 for col in 0..<8 {
-                    if (row + col).isMultiple(of: 2) {
+                    let light = (row + col).isMultiple(of: 2)
+                    if highlighted.contains(row * 8 + col) {
+                        if light {
+                            context.setFillColor(red: 245/255, green: 246/255, blue: 135/255, alpha: 1)
+                        } else {
+                            context.setFillColor(red: 186/255, green: 203/255, blue: 70/255, alpha: 1)
+                        }
+                    } else if light {
                         context.setFillColor(red: 235/255, green: 236/255, blue: 208/255, alpha: 1)
                     } else {
                         context.setFillColor(red: 115/255, green: 149/255, blue: 82/255, alpha: 1)
                     }
                     context.fill(CGRect(x: 107 + col * 42, y: 43 + (7 - row) * 42, width: 42, height: 42))
+                }
+            }
+        }
+        if let eightOn {
+            let row = eightOn == .white ? 0 : 7
+            let digit = ["01110", "11011", "11011", "01110", "11011", "11011", "01110"]
+            if row == 0 {
+                context.setFillColor(red: 115/255, green: 149/255, blue: 82/255, alpha: 1)
+            } else {
+                context.setFillColor(red: 235/255, green: 236/255, blue: 208/255, alpha: 1)
+            }
+            for (y, line) in digit.enumerated() {
+                for (x, pixel) in line.enumerated() where pixel == "1" {
+                    context.fill(CGRect(x: 110 + x, y: 43 + (8 - row) * 42 - 6 - y, width: 1, height: 1))
                 }
             }
         }

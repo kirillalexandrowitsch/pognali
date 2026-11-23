@@ -142,6 +142,17 @@ public struct Position: Equatable, Sendable {
                   board[pawnSquare.index] == Piece(side: turn.opposite, kind: .pawn) else { return nil }
             enPassant = square
         }
+        self.init(board: board, turn: turn, castle: castle, enPassant: enPassant,
+                  halfmove: halfmove, fullmove: fullmove)
+    }
+
+    // A snapshot can identify the last double pawn push, but cannot establish
+    // castling rights, repetition history, or the real move counter.
+    init?(board: [Piece?], turn: Side, castle: Set<Character> = [], enPassant: Square? = nil,
+          halfmove: Int = 0, fullmove: Int = 1) {
+        guard board.count == 64, board.indices.allSatisfy({
+            board[$0]?.kind != .pawn || (1...6).contains($0 / 8)
+        }) else { return nil }
         self.board = board
         self.turn = turn
         self.castle = castle
@@ -201,15 +212,17 @@ public struct Position: Equatable, Sendable {
         return next.isInCheck(turn) ? nil : next
     }
 
-    public func continuation(_ line: [Move]) -> String {
+    public func continuation(_ line: [Move], includeMoveNumbers: Bool = true) -> String {
         var position = self
         var tokens = [String]()
         for (index, move) in line.prefix(5).enumerated() {
             guard let next = position.playing(move), let piece = position.piece(at: move.from) else {
                 break
             }
-            if position.turn == .white { tokens.append("\(position.fullmove).") }
-            if position.turn == .black && index == 0 { tokens.append("\(position.fullmove)…") }
+            if includeMoveNumbers {
+                if position.turn == .white { tokens.append("\(position.fullmove).") }
+                if position.turn == .black && index == 0 { tokens.append("\(position.fullmove)…") }
+            }
             tokens.append(position.notation(move, piece: piece, next: next))
             position = next
         }

@@ -31,11 +31,54 @@ public struct Raster: Sendable {
            g - b >= 17, abs(r - g) <= 13 { return 1 }
         if (99...137).contains(r), (132...168).contains(g), (64...107).contains(b),
            g - r >= 18, r - b >= 17 { return 2 }
+        return highlightedColor(r, g, b)
+    }
+
+    private func highlightedColor(_ r: Int, _ g: Int, _ b: Int) -> UInt8 {
         // Chess.com's last-move overlays over light and dark tiles.
         if r >= 224, g >= 223, (85...172).contains(b), abs(r - g) < 22 { return 1 }
         if (156...218).contains(r), (175...224).contains(g), (30...112).contains(b),
            (7...48).contains(g - r) { return 2 }
         return 0
+    }
+
+    func isHighlighted(_ rect: CGRect, expected: UInt8) -> Bool {
+        let samples = [(0.23, 0.18), (0.77, 0.18), (0.16, 0.50), (0.84, 0.50),
+                       (0.23, 0.84), (0.77, 0.84)]
+        return samples.filter { x, y in
+            let px = min(width - 1, max(0, Int(rect.minX + x * rect.width)))
+            let py = min(height - 1, max(0, Int(rect.minY + y * rect.height)))
+            let (r, g, b) = color(px, py)
+            return highlightedColor(r, g, b) == expected
+        }.count >= 4
+    }
+
+    func cornerRank(in rect: CGRect, foreground: UInt8) -> Int? {
+        // Chess.com draws the rank number in the opposite square color,
+        // tucked above and to the left of the piece artwork.
+        let left = max(0, Int(rect.minX + rect.width * 0.035))
+        let right = min(width, Int(rect.minX + rect.width * 0.23))
+        let top = max(0, Int(rect.minY + rect.height * 0.075))
+        let bottom = min(height, Int(rect.minY + rect.height * 0.33))
+        guard left < right, top < bottom else { return nil }
+        let rows = (top..<bottom).map { y in
+            (left..<right).map { tileColor($0, y) == foreground }
+        }
+        guard let start = rows.firstIndex(where: { $0.contains(true) }),
+              let end = rows.lastIndex(where: { $0.contains(true) }), end - start >= 5,
+              start > 0, end < rows.count - 1 else { return nil }
+
+        let strokes = rows[start...end].map { row -> (width: Int, hole: Bool) in
+            guard let first = row.firstIndex(of: true), let last = row.lastIndex(of: true) else { return (0, false) }
+            return (last - first + 1, row[first...last].contains(false))
+        }
+        let middle = strokes.count / 2
+        let upperHole = strokes[..<middle].contains { $0.hole }
+        let lowerHole = strokes[middle...].contains { $0.hole }
+        if upperHole && lowerHole { return 8 }
+        if !upperHole, !lowerHole, strokes.allSatisfy({ $0.width > 0 && $0.width * 5 <= strokes.count * 3 }),
+           strokes.suffix(3).allSatisfy({ $0.width <= strokes[middle].width + 1 }) { return 1 }
+        return nil
     }
 
     func pieceFeatures(in rect: CGRect) -> PieceFeatures {
@@ -100,11 +143,15 @@ public struct BoardGeometry: Equatable, Sendable {
 public struct ObservedBoard: Sendable {
     public let geometry: BoardGeometry
     private let cells: [Piece?]
+    private let highlighted: [Int]
+    public let labeledBottom: Side?
 
-    public init(geometry: BoardGeometry, cells: [Piece?]) {
+    public init(geometry: BoardGeometry, cells: [Piece?], highlighted: [Int] = [], labeledBottom: Side? = nil) {
         precondition(cells.count == 64)
         self.geometry = geometry
         self.cells = cells
+        self.highlighted = highlighted
+        self.labeledBottom = labeledBottom
     }
 
     public func position(bottom: Side) -> [Piece?] {
@@ -128,6 +175,20 @@ public struct ObservedBoard: Sendable {
         let black = rowTotals[.black, default: 0] / max(1, counts[.black, default: 0])
         return white >= black ? .white : .black
     }
+
+    func lastMove(bottom: Side) -> (from: Square, to: Square, piece: Piece)? {
+        guard highlighted.count == 2, highlighted.allSatisfy(cells.indices.contains),
+              let empty = highlighted.first(where: { cells[$0] == nil }),
+              let occupied = highlighted.first(where: { cells[$0] != nil }),
+              let piece = cells[occupied] else { return nil }
+        func square(_ index: Int) -> Square {
+            let normalized = bottom == .white ? index : 63 - index
+            return Square(file: normalized % 8, rank: 7 - normalized / 8)!
+        }
+        return (square(empty), square(occupied), piece)
+    }
+
+    public var turnHint: Side? { lastMove(bottom: .white)?.piece.side.opposite }
 }
 
 public struct BoardVision: Sendable {
@@ -163,13 +224,18 @@ public struct BoardVision: Sendable {
 
     public func recognize(in raster: Raster, geometry: BoardGeometry) -> ObservedBoard? {
         var cells = [Piece?]()
+        var highlighted = [Int]()
         var uncertain = 0
         for row in 0..<8 {
             for column in 0..<8 {
-                let features = raster.pieceFeatures(in: geometry.cell(column: column, row: row))
+                let cell = geometry.cell(column: column, row: row)
+                let features = raster.pieceFeatures(in: cell)
                 let result = PieceProfile.classify(features)
                 cells.append(result.piece)
                 if result.uncertain { uncertain += 1 }
+                if raster.isHighlighted(cell, expected: (row + column).isMultiple(of: 2) ? 1 : 2) {
+                    highlighted.append(row * 8 + column)
+                }
             }
         }
         guard uncertain == 0 else { return nil }
@@ -178,7 +244,15 @@ public struct BoardVision: Sendable {
             guard pieces.count <= 16, pieces.filter({ $0.kind == .king }).count == 1,
                   pieces.filter({ $0.kind == .pawn }).count <= 8 else { return nil }
         }
-        return ObservedBoard(geometry: geometry, cells: cells)
+        let top = raster.cornerRank(in: geometry.cell(column: 0, row: 0), foreground: 2)
+        let bottom = raster.cornerRank(in: geometry.cell(column: 0, row: 7), foreground: 1)
+        let labeledBottom: Side?
+        switch (top, bottom) {
+        case (8, 1), (8, nil), (nil, 1): labeledBottom = .white
+        case (1, 8), (1, nil), (nil, 8): labeledBottom = .black
+        default: labeledBottom = nil
+        }
+        return ObservedBoard(geometry: geometry, cells: cells, highlighted: highlighted, labeledBottom: labeledBottom)
     }
 
     private struct AxisSpan {
