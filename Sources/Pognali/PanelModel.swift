@@ -9,7 +9,6 @@ struct DisplayedHint: Equatable {
 
 @MainActor
 final class PanelModel: ObservableObject {
-    @Published var displayName = "Погнали"
     @Published var statusTitle = "Найти доску"
     @Published var statusDetail = ""
     @Published var canAnalyze = false

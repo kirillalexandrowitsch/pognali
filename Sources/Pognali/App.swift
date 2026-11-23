@@ -68,10 +68,9 @@ final class PanelController {
         panel.appearance = NSAppearance(named: .aqua)
         panel.backgroundColor = .white
         panel.contentView = content
-        panel.title = model.displayName
+        panel.title = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "Погнали"
         panel.standardWindowButton(.zoomButton)?.isEnabled = false
 
-        model.$displayName.sink { [weak panel] in panel?.title = $0 }.store(in: &subscriptions)
         NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.activeSpaceDidChangeNotification)
             .receive(on: DispatchQueue.main)
             .sink { [weak panel] _ in
