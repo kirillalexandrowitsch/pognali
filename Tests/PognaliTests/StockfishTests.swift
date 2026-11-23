@@ -5,6 +5,88 @@ import XCTest
 
 final class StockfishTests: XCTestCase {
     @MainActor
+    func testRestartsEngineWhenReadyReplyIsMissing() async throws {
+        let fixture = try makeEngine(responses: """
+          uci) echo uciok ;;
+          isready) if [ "$launch" -gt 1 ]; then echo readyok; fi ;;
+          go*) echo 'bestmove e2e4' ;;
+        """)
+        defer { try? FileManager.default.removeItem(at: fixture.deletingLastPathComponent()) }
+        let engine = makeStockfish(fixture)
+        defer { engine.close() }
+        let request = SearchRequest(id: UUID(), base: .initial, moves: [])
+        let finished = expectation(description: "The restarted engine analyzed the same request")
+        engine.onBestMove = { id, move in
+            XCTAssertEqual(id, request.id)
+            XCTAssertEqual(move?.uci, "e2e4")
+            finished.fulfill()
+        }
+        engine.onError = { message in XCTFail(message) }
+        engine.analyze(request)
+
+        await fulfillment(of: [finished], timeout: 5)
+        XCTAssertEqual(try launchCount(fixture), 2)
+    }
+
+    @MainActor
+    func testRestartsEngineAfterMissedStopWithOnlyTheNewestRequest() async throws {
+        let fixture = try makeEngine(responses: """
+          uci) echo uciok ;;
+          isready) echo readyok ;;
+          position*) position="$command" ;;
+          go*)
+            if [ "$launch" -eq 1 ]; then
+              echo 'info depth 8 score cp 20 pv e2e4'
+            elif [ "${position##* moves }" = 'e2e4 e7e5' ]; then
+              echo 'bestmove g1f3'
+            else
+              echo 'bestmove a2a3'
+            fi ;;
+        """)
+        defer { try? FileManager.default.removeItem(at: fixture.deletingLastPathComponent()) }
+        let engine = makeStockfish(fixture)
+        defer { engine.close() }
+        let e4 = try XCTUnwrap(Move(uci: "e2e4"))
+        let e5 = try XCTUnwrap(Move(uci: "e7e5"))
+        let first = SearchRequest(id: UUID(), base: .initial, moves: [])
+        let second = SearchRequest(id: UUID(), base: .initial, moves: [e4])
+        let latest = SearchRequest(id: UUID(), base: .initial, moves: [e4, e5])
+        let finished = expectation(description: "Only the latest position completed")
+        engine.onLine = { id, _ in
+            XCTAssertEqual(id, first.id)
+            engine.analyze(second)
+            engine.analyze(latest)
+        }
+        engine.onBestMove = { id, move in
+            XCTAssertEqual(id, latest.id)
+            XCTAssertEqual(move?.uci, "g1f3")
+            finished.fulfill()
+        }
+        engine.onError = { message in XCTFail(message) }
+        engine.analyze(first)
+
+        await fulfillment(of: [finished], timeout: 5)
+        XCTAssertEqual(try launchCount(fixture), 2)
+    }
+
+    @MainActor
+    func testReportsRepeatedTimeoutAfterOneRestart() async throws {
+        let fixture = try makeEngine(responses: "  *) : ;;")
+        defer { try? FileManager.default.removeItem(at: fixture.deletingLastPathComponent()) }
+        let engine = makeStockfish(fixture)
+        defer { engine.close() }
+        let failed = expectation(description: "Both attempts timed out")
+        engine.onError = { message in
+            XCTAssertTrue(message.contains("не ответил"))
+            failed.fulfill()
+        }
+        engine.analyze(SearchRequest(id: UUID(), base: .initial, moves: []))
+
+        await fulfillment(of: [failed], timeout: 5)
+        XCTAssertEqual(try launchCount(fixture), 2)
+    }
+
+    @MainActor
     func testRealEngineReplacesInFlightAnalysis() async throws {
         let path = ProcessInfo.processInfo.environment["POGNALI_TEST_STOCKFISH"]
         guard let path, FileManager.default.isExecutableFile(atPath: path) else {
@@ -48,5 +130,40 @@ final class StockfishTests: XCTestCase {
         engine.analyze(first)
 
         await fulfillment(of: [finished], timeout: 10)
+    }
+
+    @MainActor
+    private func makeStockfish(_ executable: URL) -> Stockfish {
+        Stockfish(executable: executable, timeouts: .init(startup: .milliseconds(400),
+                                                         stop: .milliseconds(400), search: .seconds(2)))
+    }
+
+    private func makeEngine(responses: String) throws -> URL {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        let executable = directory.appendingPathComponent("engine")
+        do {
+            try """
+            #!/bin/sh
+            printf 'launch\\n' >> "$0.launches"
+            launch=$(wc -l < "$0.launches")
+            while IFS= read -r command; do
+              case "$command" in
+            \(responses)
+              esac
+            done
+
+            """.write(to: executable, atomically: true, encoding: .utf8)
+            try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: executable.path)
+            return executable
+        } catch {
+            try? FileManager.default.removeItem(at: directory)
+            throw error
+        }
+    }
+
+    private func launchCount(_ executable: URL) throws -> Int {
+        let log = try String(contentsOf: executable.appendingPathExtension("launches"), encoding: .utf8)
+        return log.split(whereSeparator: \.isNewline).count
     }
 }
