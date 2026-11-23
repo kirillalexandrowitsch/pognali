@@ -21,62 +21,64 @@ extension NSScreen {
 
 @MainActor
 final class BoardOverlay {
-    private let window: NSWindow
-    private let view: HighlightView
-
-    init() {
-        view = HighlightView()
-        window = NSWindow(contentRect: .zero, styleMask: .borderless, backing: .buffered, defer: true)
-        window.isOpaque = false
-        window.backgroundColor = .clear
-        window.hasShadow = false
-        window.ignoresMouseEvents = true
-        window.isReleasedWhenClosed = false
-        window.configureAsAssistantOverlay(level: .statusBar)
-        window.contentView = view
-    }
+    private let origin = BoardSquarePanel(tint: 0.12)
+    private let destination = BoardSquarePanel(tint: 0.42)
 
     func show(_ move: Move, bottom: Side, region: ScreenRegion) {
         guard let screen = NSScreen.forDisplay(region.displayID) else { hide(); return }
-        let frame = screen.rect(for: region)
-        if window.frame != frame { window.setFrame(frame, display: true) }
-        view.update(move: move, bottom: bottom)
-        if !window.isVisible { window.orderFrontRegardless() }
+        let frames = Self.frames(for: move, bottom: bottom, board: screen.rect(for: region))
+        guard frames.origin.width >= 4, frames.destination.height >= 4 else { hide(); return }
+        origin.show(in: frames.origin)
+        destination.show(in: frames.destination)
     }
 
     func hide() {
-        if window.isVisible { window.orderOut(nil) }
+        if origin.isVisible { origin.orderOut(nil) }
+        if destination.isVisible { destination.orderOut(nil) }
+    }
+
+    static func frames(for move: Move, bottom: Side, board: NSRect) -> (origin: NSRect, destination: NSRect) {
+        let geometry = BoardGeometry(rect: NSRect(origin: .zero, size: board.size))
+
+        func frame(for square: Square) -> NSRect {
+            let cell = geometry.cell(square: square, bottom: bottom)
+            return NSRect(x: board.minX + cell.minX, y: board.maxY - cell.maxY,
+                          width: cell.width, height: cell.height).insetBy(dx: 2, dy: 2)
+        }
+
+        return (frame(for: move.from), frame(for: move.to))
     }
 }
 
-private final class HighlightView: NSView {
-    private var move: Move?
-    private var bottom = Side.white
+final class BoardSquarePanel: NSPanel {
+    override var canBecomeKey: Bool { false }
+    override var canBecomeMain: Bool { false }
 
-    func update(move: Move, bottom: Side) {
-        guard self.move != move || self.bottom != bottom else { return }
-        self.move = move
-        self.bottom = bottom
-        needsDisplay = true
+    init(tint: CGFloat) {
+        let initialFrame = NSRect(x: 0, y: 0, width: 8, height: 8)
+        super.init(contentRect: initialFrame, styleMask: [.borderless, .nonactivatingPanel],
+                   backing: .buffered, defer: false)
+        configureAsAssistantOverlay(level: .statusBar)
+        isOpaque = false
+        backgroundColor = .clear
+        hasShadow = false
+        ignoresMouseEvents = true
+        isReleasedWhenClosed = false
+        animationBehavior = .none
+
+        let square = NSView(frame: initialFrame)
+        square.wantsLayer = true
+        square.layer?.backgroundColor = NSColor.black.withAlphaComponent(tint).cgColor
+        square.layer?.borderColor = NSColor.black.cgColor
+        square.layer?.borderWidth = 3
+        contentView = square
     }
 
-    override func draw(_ dirtyRect: NSRect) {
-        guard let move else { return }
-        let geometry = BoardGeometry(rect: bounds)
-
-        func mark(_ square: Square, opacity: CGFloat) {
-            let cell = geometry.cell(square: square, bottom: bottom)
-            let rect = NSRect(x: cell.minX, y: bounds.maxY - cell.maxY,
-                              width: cell.width, height: cell.height).insetBy(dx: 2, dy: 2)
-            let path = NSBezierPath(rect: rect)
-            NSColor.black.withAlphaComponent(opacity).setFill()
-            path.fill()
-            NSColor.black.setStroke()
-            path.lineWidth = min(4, max(2, cell.width * 0.045))
-            path.stroke()
+    func show(in rect: NSRect) {
+        if frame != rect {
+            setFrame(rect, display: true)
+            contentView?.layer?.borderWidth = min(4, max(2, rect.width * 0.045))
         }
-
-        mark(move.from, opacity: 0.09)
-        mark(move.to, opacity: 0.36)
+        if !isVisible || !isOnActiveSpace { orderFrontRegardless() }
     }
 }
