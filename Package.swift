@@ -5,5 +5,9 @@ let package = Package(
     name: "Pognali",
     platforms: [.macOS(.v14)],
     products: [.executable(name: "Pognali", targets: ["Pognali"])],
-    targets: [.executableTarget(name: "Pognali")]
+    targets: [
+        .target(name: "ChessCore"),
+        .executableTarget(name: "Pognali", dependencies: ["ChessCore"]),
+        .testTarget(name: "ChessCoreTests", dependencies: ["ChessCore"])
+    ]
 )
