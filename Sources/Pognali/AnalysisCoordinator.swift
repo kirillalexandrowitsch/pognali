@@ -7,7 +7,7 @@ final class AnalysisCoordinator {
     private struct ActiveSearch {
         let id: UUID
         let position: Position
-        let window: DesktopWindow
+        let window: DesktopWindow.Identity
         let streamID: UUID?
     }
 
@@ -17,8 +17,7 @@ final class AnalysisCoordinator {
     private let sharedWindow = SharedWindowCapture()
     private let overlay = BoardOverlay()
     private let engine = Stockfish()
-    private var tracker = PositionTracker()
-    private var bottom: Side?
+    private var boardSession = BoardSession()
     private var region: ScreenRegion?
     private var sourceWindow: DesktopWindow?
     private var manualRegion: ScreenRegion?
@@ -186,10 +185,10 @@ final class AnalysisCoordinator {
             status("Find the board", "", available: false)
             return
         }
-        if sourceWindow?.id != reading.window.id || sourceWindow?.owner != reading.window.owner ||
-            self.streamID != streamID {
+        if sourceWindow?.identity != reading.window.identity || self.streamID != streamID {
             clearReading()
         }
+        boardSession.useWindow(reading.window.identity)
 
         if region?.displayID != reading.region.displayID {
             if panel.panel.screen?.displayID != reading.region.displayID ||
@@ -212,11 +211,13 @@ final class AnalysisCoordinator {
         let turn = observed.turnHint
         guard let repeatCount = confirmation.record(observed, sample: reading.sample) else { return }
 
-        let orientation = observed.labeledBottom ?? bottom ?? observed.likelyBottom
+        let orientation = boardSession.orientation(observed)
+        let pieces = observed.position(bottom: orientation)
+        let newGame = boardSession.newGameOrientation(observed, preferred: orientation, pieces: pieces) != nil
         if current != nil || repeatCount >= 2,
-           let position = tracker.position, position.board == observed.position(bottom: orientation),
-           !tracker.shouldRecheckTurn(turn) || repeatCount > 2 {
-            bottom = orientation
+           let position = boardSession.tracker.position, position.board == pieces, !newGame,
+           !boardSession.tracker.shouldRecheckTurn(turn) || repeatCount > 2 {
+            boardSession.orient(orientation)
             show(position)
             return
         }
@@ -231,8 +232,7 @@ final class AnalysisCoordinator {
         }
         if repeatCount > 2 { return }
 
-        if let matched = tracker.observe(observed, bottom: bottom), let position = tracker.position {
-            bottom = matched
+        if let position = boardSession.resolve(observed) {
             show(position)
         } else {
             if !model.fenImportAvailable { model.fenImportAvailable = true }
@@ -247,12 +247,13 @@ final class AnalysisCoordinator {
         if changed {
             invalidateAnalysis()
             refresh()
-        } else if model.analysisEnabled, let bestMove, let bottom, let region {
+        } else if model.analysisEnabled, let bestMove, let bottom = boardSession.bottom, let region {
             overlay.show(bestMove, bottom: bottom, region: region)
         }
     }
 
     private func refresh() {
+        let tracker = boardSession.tracker
         guard let current, let base = tracker.base, let sourceWindow else { return }
         if !model.analysisEnabled {
             status("Board found", "You can turn on auto analysis", available: true)
@@ -264,7 +265,7 @@ final class AnalysisCoordinator {
         }
         status("Analyzing…", "Stockfish is looking for a move", available: true)
         let id = UUID()
-        activeSearch = ActiveSearch(id: id, position: current, window: sourceWindow, streamID: streamID)
+        activeSearch = ActiveSearch(id: id, position: current, window: sourceWindow.identity, streamID: streamID)
         engine.analyze(SearchRequest(id: id, base: base, moves: tracker.moves))
     }
 
@@ -280,26 +281,26 @@ final class AnalysisCoordinator {
               current.playing(move) != nil else { return }
         bestDepth = result.depth
         present(move, evaluation: result.score?.display(for: current.turn),
-                continuation: current.continuation(result.line, includeMoveNumbers: !tracker.recoveredFromBoard))
+                continuation: current.continuation(result.line, includeMoveNumbers: !boardSession.tracker.recoveredFromBoard))
     }
 
     private func finished(_ id: UUID, _ move: Move?) {
         guard let current = searchPosition(id),
               let move, current.playing(move) != nil, bestMove != move else { return }
         present(move, evaluation: nil,
-                continuation: current.continuation([move], includeMoveNumbers: !tracker.recoveredFromBoard))
+                continuation: current.continuation([move], includeMoveNumbers: !boardSession.tracker.recoveredFromBoard))
     }
 
     private func searchPosition(_ id: UUID) -> Position? {
         guard let search = activeSearch, search.id == id, search.position == current,
-              search.window.id == sourceWindow?.id, search.window.owner == sourceWindow?.owner,
+              search.window == sourceWindow?.identity,
               search.streamID == streamID, search.streamID == sharedWindow.frame?.streamID,
               search.streamID != nil || !sharedWindow.hasSource else { return nil }
         return search.position
     }
 
     private func present(_ move: Move, evaluation: String?, continuation: String) {
-        guard model.analysisEnabled, let current, let bottom, let region, let sourceWindow,
+        guard model.analysisEnabled, let current, let bottom = boardSession.bottom, let region, let sourceWindow,
               isForeground(sourceWindow) else { return }
         if bestMove == nil {
             let board = CaptureGeometry.project(region.normalized, into: CGDisplayBounds(region.displayID))
@@ -380,15 +381,14 @@ final class AnalysisCoordinator {
             status("Could not import position", "Copy the full FEN string and try again", available: false)
             return
         }
-        let orientation = observed.labeledBottom ?? bottom ?? observed.likelyBottom
+        let orientation = boardSession.orientation(observed)
         guard let matched = [orientation, orientation.opposite].first(where: {
             observed.position(bottom: $0) == position.board
         }) else {
             status("FEN does not match the board", "Copy the FEN for the visible position", available: false)
             return
         }
-        bottom = matched
-        tracker.reset(to: position)
+        boardSession.importPosition(position, bottom: matched)
         model.menuOpen = false
         show(position)
     }

@@ -194,6 +194,7 @@ public struct ObservedBoard: Sendable {
     }
 
     public var turnHint: Side? { lastMove(bottom: .white)?.piece.side.opposite }
+    public var hasMoveHighlights: Bool { !highlighted.isEmpty }
 }
 
 public struct BoardVision: Sendable {

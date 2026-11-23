@@ -17,11 +17,13 @@ struct BoardConfirmation {
         let pieces: [Piece?]
         let turn: Side?
         let labeledBottom: Side?
+        let hasMoveHighlights: Bool
 
         init(_ board: ObservedBoard) {
             pieces = board.position(bottom: .white)
             turn = board.turnHint
             labeledBottom = board.labeledBottom
+            hasMoveHighlights = board.hasMoveHighlights
         }
     }
 
