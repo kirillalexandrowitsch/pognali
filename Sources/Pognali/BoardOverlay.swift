@@ -21,11 +21,24 @@ extension NSScreen {
 
 @MainActor
 final class BoardOverlay {
+    private struct Presentation: Equatable {
+        let move: Move
+        let bottom: Side
+        let region: ScreenRegion
+        let screenFrame: NSRect
+        let scale: CGFloat
+    }
+
     private let origin = BoardSquarePanel(tint: 0.12)
     private let destination = BoardSquarePanel(tint: 0)
+    private var lastPresentation: Presentation?
 
     func show(_ move: Move, bottom: Side, region: ScreenRegion) {
         guard let screen = NSScreen.forDisplay(region.displayID) else { hide(); return }
+        let presentation = Presentation(move: move, bottom: bottom, region: region, screenFrame: screen.frame,
+                                        scale: screen.backingScaleFactor)
+        if lastPresentation == presentation, origin.isVisible, destination.isVisible,
+           origin.isOnActiveSpace, destination.isOnActiveSpace { return }
         let board = screen.convertRectToBacking(screen.rect(for: region))
         let margin = screen.convertRectToBacking(NSRect(origin: .zero, size: region.coverageMargin)).size
         let frames = Self.frames(for: move, bottom: bottom, boardInBacking: board, marginInBacking: margin)
@@ -35,9 +48,11 @@ final class BoardOverlay {
         else { hide(); return }
         origin.show(in: originRect)
         destination.show(in: destinationRect)
+        lastPresentation = presentation
     }
 
     func hide() {
+        lastPresentation = nil
         if origin.isVisible { origin.orderOut(nil) }
         if destination.isVisible { destination.orderOut(nil) }
     }

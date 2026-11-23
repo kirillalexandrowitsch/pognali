@@ -40,14 +40,48 @@ final class PanelView: NSView {
 
     required init?(coder: NSCoder) { nil }
 
-    var contentHeight: CGFloat { stack.fittingSize.height }
+    private struct Layout: Equatable {
+        let menuVisible: Bool
+        let hasHint: Bool
+        let detail: String
+        let continuation: String
+        let displaysEvaluation: Bool
+        let permissionNeeded: Bool
+        let manualAvailable: Bool
+        let automaticAvailable: Bool
+        let fenAvailable: Bool
+    }
+
+    private var lastLayout: Layout?
+    private var fittingHeight: CGFloat?
+    private let foundBoardIcon = NSImage(systemSymbolName: "checkmark.circle", accessibilityDescription: nil)
+    private let searchBoardIcon = NSImage(systemSymbolName: "viewfinder", accessibilityDescription: nil)
+
+    var contentHeight: CGFloat {
+        if let fittingHeight { return fittingHeight }
+        let height = stack.fittingSize.height
+        if height > 0 { fittingHeight = height }
+        return height
+    }
     var collapsedHeight: CGFloat { Self.toolbarHeight + Self.dividerHeight + (resultHeight?.constant ?? 66) }
 
     func update(keepMenuVisible: Bool = false, animateDisclosure: Bool = false) {
         let hint = model.hint
+        let menuVisible = model.menuOpen || keepMenuVisible
+        let layout = Layout(menuVisible: menuVisible, hasHint: hint != nil,
+                            detail: hint == nil ? model.statusDetail : "",
+                            continuation: menuVisible ? hint?.continuation ?? "" : "",
+                            displaysEvaluation: hint?.evaluation != nil && model.showEvaluation,
+                            permissionNeeded: model.permissionNeeded, manualAvailable: model.manualSelectionAvailable,
+                            automaticAvailable: model.manualSelectionAvailable && model.usingManualSelection,
+                            fenAvailable: model.fenImportAvailable)
+        if layout != lastLayout {
+            fittingHeight = nil
+            lastLayout = layout
+        }
         analysisSwitch.state = model.analysisEnabled ? .on : .off
         menuButton.setExpanded(model.menuOpen, animated: animateDisclosure)
-        menuDivider.isHidden = !(model.menuOpen || keepMenuVisible)
+        menuDivider.isHidden = !layout.menuVisible
         settings.isHidden = menuDivider.isHidden
         showEvaluation.state = model.showEvaluation ? .on : .off
         transparency.doubleValue = model.transparency
@@ -56,8 +90,7 @@ final class PanelView: NSView {
         stateTitle.font = hint == nil ? .systemFont(ofSize: 14, weight: .semibold) : .systemFont(ofSize: 12)
         stateTitle.textColor = hint == nil ? .black : .secondaryLabelColor
         stateIcon.isHidden = hint != nil
-        stateIcon.image = NSImage(systemSymbolName: model.canAnalyze ? "checkmark.circle" : "viewfinder",
-                                 accessibilityDescription: nil)
+        stateIcon.image = model.canAnalyze ? foundBoardIcon : searchBoardIcon
         detail.stringValue = model.statusDetail
         detail.isHidden = hint != nil || model.statusDetail.isEmpty
         moveText.stringValue = hint?.move ?? ""
