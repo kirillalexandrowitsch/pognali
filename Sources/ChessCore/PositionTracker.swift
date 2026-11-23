@@ -4,6 +4,7 @@ public struct PositionTracker {
     public private(set) var moves = [Move]()
     public private(set) var recoveredFromBoard = false
     private var unresolved: ObservedBoard?
+    private var turnNeedsConfirmation = false
 
     public init() {}
 
@@ -12,11 +13,12 @@ public struct PositionTracker {
         self.position = position
         moves.removeAll()
         recoveredFromBoard = false
+        turnNeedsConfirmation = false
         unresolved = nil
     }
 
     public func shouldRecheckTurn(_ hint: Side?) -> Bool {
-        recoveredFromBoard && moves.isEmpty && hint != nil && hint != position?.turn
+        turnNeedsConfirmation && moves.isEmpty && hint != nil && hint != position?.turn
     }
 
     public mutating func observe(_ board: [Piece?], turn: Side? = nil) -> Position? {
@@ -28,8 +30,17 @@ public struct PositionTracker {
             if base == nil { reset(to: .initial) }
             return position
         }
-        let candidates = position.legalMoves().map { ($0, position.applying($0)) }
-        if let (move, next) = candidates.first(where: { matches($0.1) }) {
+        var candidates: [(Move, Position)] = []
+        var single: (Move, Position)?
+        _ = position.anyLegalMove { move, next in
+            if matches(next) {
+                single = (move, next)
+                return true
+            }
+            candidates.append((move, next))
+            return false
+        }
+        if let (move, next) = single {
             if base == nil { reset(to: .initial) }
             self.position = next
             moves.append(move)
@@ -38,20 +49,36 @@ public struct PositionTracker {
 
         // A fast bot reply can land between two captured frames.
         var match: (first: Move, second: Move, result: Position)?
+        var ambiguousHistory = false
         for (first, next) in candidates {
-            let differences = zip(next.board, board).filter { $0.0 != $0.1 }.count
-            guard (2...4).contains(differences) else { continue }
-            for second in next.legalMoves() {
-                let result = next.applying(second)
-                guard matches(result) else { continue }
-                if let match, match.result != result { return nil }
-                match = (first, second, result)
+            var differences = 0
+            for (known, observed) in zip(next.board, board) where known != observed {
+                differences += 1
+                if differences > 4 { break }
             }
+            guard (2...4).contains(differences) else { continue }
+            let conflictingPosition = next.anyLegalMove { second, result in
+                guard matches(result) else { return false }
+                if let match {
+                    if match.result != result { return true }
+                    ambiguousHistory = true
+                } else {
+                    match = (first, second, result)
+                }
+                return false
+            }
+            if conflictingPosition { return nil }
         }
         guard let match else {
             guard matches(.initial) else { return nil }
             reset(to: .initial)
             return self.position
+        }
+        if ambiguousHistory {
+            let recovered = recoveredFromBoard
+            reset(to: match.result)
+            recoveredFromBoard = recovered
+            return match.result
         }
         if base == nil { reset(to: .initial) }
         self.position = match.result
@@ -96,6 +123,7 @@ public struct PositionTracker {
     private mutating func recover(to position: Position) {
         reset(to: position)
         recoveredFromBoard = true
+        turnNeedsConfirmation = true
     }
 
     private static func bridge(from previous: ObservedBoard, to observed: ObservedBoard,

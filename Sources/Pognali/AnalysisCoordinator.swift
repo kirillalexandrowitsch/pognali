@@ -11,6 +11,7 @@ final class AnalysisCoordinator {
         let window: DesktopWindow.Identity
         let streamID: UUID?
         let continuityID: UUID?
+        let observedAt: ContinuousClock.Instant
     }
 
     private let model: PanelModel
@@ -25,6 +26,8 @@ final class AnalysisCoordinator {
     private var manualRegion: ScreenRegion?
     private var selection: BoardSelection?
     private var lastObserved: ObservedBoard?
+    private var lastSample: CaptureSample?
+    private var candidateObservedAt: ContinuousClock.Instant?
     private var current: Position?
     private var confirmation = BoardConfirmation()
     private var streamID: UUID?
@@ -35,6 +38,7 @@ final class AnalysisCoordinator {
     private var activeSearch: ActiveSearch?
     private var bestMove: Move?
     private var bestDepth = 0
+    private var formattedContinuation: (moves: [Move], text: String)?
     private var engineError: String?
     private var loop: Task<Void, Never>?
     private var scanTimer: Task<Void, Never>?
@@ -273,9 +277,11 @@ final class AnalysisCoordinator {
         self.continuityID = continuityID
         region = reading.region
         lastObserved = reading.board
+        lastSample = reading.sample
         guard let observed = reading.board else {
             if model.fenImportAvailable { model.fenImportAvailable = false }
             confirmation = BoardConfirmation()
+            candidateObservedAt = nil
             current = nil
             invalidateAnalysis()
             status("Recognizing pieces…", "Keep the entire board visible", available: false)
@@ -283,6 +289,7 @@ final class AnalysisCoordinator {
         }
         let turn = observed.turnHint
         guard let repeatCount = confirmation.record(observed, sample: reading.sample) else { return }
+        if repeatCount == 1 { candidateObservedAt = reading.sample.capturedAt }
 
         let orientation = boardSession.orientation(observed)
         let pieces = observed.position(bottom: orientation)
@@ -336,14 +343,17 @@ final class AnalysisCoordinator {
             }
             return
         }
-        guard !current.legalMoves().isEmpty else {
+        guard current.hasLegalMoves else {
             status("Game over", "Open a new position", available: true)
             return
         }
         status("Analyzing…", "Stockfish is looking for a move", available: true)
         let id = UUID()
+        let observedAt = candidateObservedAt.flatMap { $0.duration(to: .now) < .seconds(2) ? $0 : nil } ?? .now
         activeSearch = ActiveSearch(id: id, position: current, window: sourceWindow.identity,
-                                    streamID: streamID, continuityID: continuityID)
+                                    streamID: streamID, continuityID: continuityID,
+                                    observedAt: observedAt)
+        candidateObservedAt = nil
         hintInterval = Diagnostics.performance.beginInterval("First hint")
         engine.analyze(SearchRequest(id: id, base: base, moves: tracker.moves))
     }
@@ -361,14 +371,24 @@ final class AnalysisCoordinator {
               current.playing(move) != nil else { return }
         bestDepth = result.depth
         present(move, evaluation: result.score?.display(for: current.turn),
-                continuation: current.continuation(result.line, includeMoveNumbers: !boardSession.tracker.recoveredFromBoard))
+                continuation: continuation(result.line, from: current))
     }
 
     private func finished(_ id: UUID, _ move: Move?) {
         guard let current = searchPosition(id),
               let move, current.playing(move) != nil, bestMove != move else { return }
         present(move, evaluation: nil,
-                continuation: current.continuation([move], includeMoveNumbers: !boardSession.tracker.recoveredFromBoard))
+                continuation: continuation([move], from: current))
+    }
+
+    private func continuation(_ line: [Move], from position: Position) -> String {
+        let moves = line.prefix(5)
+        if let formattedContinuation, formattedContinuation.moves.elementsEqual(moves) {
+            return formattedContinuation.text
+        }
+        let text = position.continuation(line, includeMoveNumbers: !boardSession.tracker.recoveredFromBoard)
+        formattedContinuation = (Array(moves), text)
+        return text
     }
 
     private func searchPosition(_ id: UUID) -> Position? {
@@ -391,7 +411,7 @@ final class AnalysisCoordinator {
                 desktopChanged()
                 return
             }
-            endHintInterval()
+            endHintInterval(shown: true)
         }
         status(current.turn == .white ? "White to move" : "Black to move", "", available: true)
         let hint = DisplayedHint(move: move.display, evaluation: evaluation, continuation: continuation)
@@ -401,19 +421,25 @@ final class AnalysisCoordinator {
     }
 
     private func invalidateAnalysis() {
-        endHintInterval()
+        endHintInterval(shown: false)
         activeSearch = nil
         bestMove = nil
         bestDepth = 0
+        formattedContinuation = nil
         if model.hint != nil { model.hint = nil }
         overlay.hide()
         engine.analyze(nil)
     }
 
-    private func endHintInterval() {
+    private func endHintInterval(shown: Bool) {
         if let hintInterval {
-            Diagnostics.performance.endInterval("First hint", hintInterval)
+            Diagnostics.performance.endInterval("First hint", hintInterval, "shown=\(shown)")
             self.hintInterval = nil
+        }
+        if shown, let activeSearch {
+            let elapsed = activeSearch.observedAt.duration(to: .now).components
+            let milliseconds = elapsed.seconds * 1000 + elapsed.attoseconds / 1_000_000_000_000_000
+            Diagnostics.performance.emitEvent("First hint shown", "\(milliseconds) ms from first observation")
         }
     }
 
@@ -428,6 +454,8 @@ final class AnalysisCoordinator {
         region = nil
         sourceWindow = nil
         lastObserved = nil
+        lastSample = nil
+        candidateObservedAt = nil
         if model.fenImportAvailable { model.fenImportAvailable = false }
         confirmation = BoardConfirmation()
         streamID = nil
@@ -470,7 +498,11 @@ final class AnalysisCoordinator {
     }
 
     private func pastePosition() {
-        guard let observed = lastObserved,
+        let latest = sharedWindow.frame
+        let evidence = latest?.imageID == checkedImageID ? latest?.sample ?? lastSample : lastSample
+        guard let observed = lastObserved, evidence?.isFresh == true,
+              streamID == latest?.streamID, continuityID == latest?.continuityID,
+              !sharedWindow.hasSource || latest != nil,
               let text = NSPasteboard.general.string(forType: .string),
               let position = Position(fen: text) else {
             status("Could not import position", "Copy the full FEN string and try again", available: false)

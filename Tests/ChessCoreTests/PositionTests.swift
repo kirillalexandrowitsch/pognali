@@ -2,6 +2,15 @@ import XCTest
 @testable import ChessCore
 
 final class PositionTests: XCTestCase {
+    func testLegalMoveExistenceAndFENInputLimit() throws {
+        XCTAssertTrue(Position.initial.hasLegalMoves)
+        let mate = try XCTUnwrap(Position(fen: "7k/6Q1/6K1/8/8/8/8/8 b - - 0 1"))
+        let stalemate = try XCTUnwrap(Position(fen: "7k/5Q2/6K1/8/8/8/8/8 b - - 0 1"))
+        XCTAssertFalse(mate.hasLegalMoves)
+        XCTAssertFalse(stalemate.hasLegalMoves)
+        XCTAssertNil(Position(fen: String(repeating: " ", count: 1024) + Position.initial.fen))
+    }
+
     func testStartingPositionPerft() {
         let position = Position.initial
         XCTAssertEqual(position.legalMoves().count, 20)

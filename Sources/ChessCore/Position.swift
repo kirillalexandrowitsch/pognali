@@ -106,6 +106,7 @@ public struct Position: Equatable, Sendable {
     private var fullmove: Int
 
     public init?(fen: String) {
+        guard fen.utf8.prefix(1025).count <= 1024 else { return nil }
         let fields = fen.split(whereSeparator: \.isWhitespace)
         guard fields.count == 6, let turn = Side(rawValue: String(fields[1])),
               let halfmove = Int(fields[4]), halfmove >= 0, halfmove <= 100_000,
@@ -198,11 +199,26 @@ public struct Position: Equatable, Sendable {
     public func piece(at square: Square) -> Piece? { board[square.index] }
 
     public func legalMoves() -> [Move] {
-        board.indices.flatMap { index -> [Move] in
-            guard let piece = board[index], piece.side == turn,
-                  let from = Square(file: index % 8, rank: index / 8) else { return [] }
-            return candidates(from: from, kind: piece.kind).filter { !applying($0).isInCheck(turn) }
+        var moves: [Move] = []
+        _ = anyLegalMove { move, _ in
+            moves.append(move)
+            return false
         }
+        return moves
+    }
+
+    public var hasLegalMoves: Bool { anyLegalMove { _, _ in true } }
+
+    func anyLegalMove(where matches: (Move, Position) -> Bool) -> Bool {
+        for index in board.indices {
+            guard let piece = board[index], piece.side == turn,
+                  let from = Square(file: index % 8, rank: index / 8) else { continue }
+            for move in candidates(from: from, kind: piece.kind) {
+                let next = applying(move)
+                if !next.isInCheck(turn), matches(move, next) { return true }
+            }
+        }
+        return false
     }
 
     public func playing(_ move: Move) -> Position? {
@@ -274,13 +290,16 @@ public struct Position: Equatable, Sendable {
                 if capture { text = String(move.from.name.prefix(1)) }
             } else {
                 text = piece.kind.rawValue.uppercased()
-                let alternatives = legalMoves().filter {
-                    $0.to == move.to && $0.from != move.from && self.piece(at: $0.from)?.kind == piece.kind
+                let alternatives = board.indices.compactMap { index -> Square? in
+                    guard board[index] == piece, index != move.from.index,
+                          let from = Square(file: index % 8, rank: index / 8),
+                          playing(Move(from: from, to: move.to)) != nil else { return nil }
+                    return from
                 }
                 if !alternatives.isEmpty {
-                    if !alternatives.contains(where: { $0.from.file == move.from.file }) {
+                    if !alternatives.contains(where: { $0.file == move.from.file }) {
                         text += String(move.from.name.prefix(1))
-                    } else if !alternatives.contains(where: { $0.from.rank == move.from.rank }) {
+                    } else if !alternatives.contains(where: { $0.rank == move.from.rank }) {
                         text += String(move.from.rank + 1)
                     } else {
                         text += move.from.name
@@ -290,7 +309,7 @@ public struct Position: Equatable, Sendable {
             text += (capture ? "x" : "") + move.to.name
             if let promotion = move.promotion { text += "=" + promotion.rawValue.uppercased() }
         }
-        if next.isInCheck(next.turn) { text += next.legalMoves().isEmpty ? "#" : "+" }
+        if next.isInCheck(next.turn) { text += next.hasLegalMoves ? "+" : "#" }
         return text
     }
 

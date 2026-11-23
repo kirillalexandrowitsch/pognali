@@ -4,12 +4,13 @@ public struct EngineOutput: Equatable, Sendable {
     public enum Score: Equatable, Sendable {
         case centipawns(Int)
         case mate(Int)
+        private static let displayLocale = Locale(identifier: "ru_RU")
 
         public func display(for turn: Side) -> String {
             switch self {
             case .centipawns(let value):
                 let whiteScore = turn == .white ? Double(value) : -Double(value)
-                return String(format: "%+.2f", locale: Locale(identifier: "ru_RU"), whiteScore / 100)
+                return String(format: "%+.2f", locale: Self.displayLocale, whiteScore / 100)
             case .mate(let moves):
                 let sign = (moves >= 0) == (turn == .white) ? "+" : "−"
                 return "\(sign)M\(moves.magnitude)"
@@ -29,7 +30,11 @@ public struct EngineOutput: Equatable, Sendable {
         if let multipv = tokens.firstIndex(of: "multipv"),
            multipv + 1 < pv, tokens[multipv + 1] != "1" { return nil }
 
-        let line = Array(tokens.dropFirst(pv + 1).prefix(10)).compactMap { Move(uci: $0) }
+        var line: [Move] = []
+        for token in tokens.dropFirst(pv + 1).prefix(10) {
+            guard let move = Move(uci: token) else { break }
+            line.append(move)
+        }
         guard !line.isEmpty else { return nil }
         var score: Score?
         if let scoreIndex = tokens.firstIndex(of: "score"), scoreIndex + 2 < pv,

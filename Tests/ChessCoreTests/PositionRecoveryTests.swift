@@ -3,6 +3,19 @@ import XCTest
 @testable import ChessCore
 
 final class PositionRecoveryTests: XCTestCase {
+    func testAmbiguousPromotionKeepsThePositionWithoutInventingHistory() throws {
+        let initial = try XCTUnwrap(Position(fen: "1r5k/P7/8/8/8/8/8/7K w - - 0 1"))
+        let promote = try XCTUnwrap(Move(uci: "a7a8q"))
+        let reply = try XCTUnwrap(Move(uci: "b8a8"))
+        let expected = try XCTUnwrap(initial.playing(promote)?.playing(reply))
+        var tracker = PositionTracker()
+        tracker.reset(to: initial)
+        XCTAssertEqual(tracker.observe(expected.board, turn: expected.turn), expected)
+        XCTAssertEqual(tracker.base, expected)
+        XCTAssertTrue(tracker.moves.isEmpty)
+        XCTAssertFalse(tracker.shouldRecheckTurn(expected.turn.opposite))
+    }
+
     func testJoinsGameInProgressWithEitherBoardOrientationAndTurn() throws {
         let line = try replay(["e2e4", "b8c6", "d2d4", "c6d4", "d1d4", "e7e5", "d4e5", "f8e7",
                                "e5g7", "e7f6", "g7g3", "g8h6", "g1f3", "h6f5", "e4f5", "d8e7",
