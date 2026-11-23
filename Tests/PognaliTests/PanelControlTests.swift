@@ -48,6 +48,12 @@ final class PanelControlTests: XCTestCase {
     }
 
     @MainActor
+    func testTemporaryLossOfRegularWindowsDoesNotQuitAssistant() {
+        let delegate = PognaliDelegate()
+        XCTAssertFalse(delegate.applicationShouldTerminateAfterLastWindowClosed(NSApplication.shared))
+    }
+
+    @MainActor
     func testPanelParticipatesInOtherAppsFullScreenSpacesWithoutAPin() {
         _ = NSApplication.shared
         let controller = PanelController(model: PanelModel())
