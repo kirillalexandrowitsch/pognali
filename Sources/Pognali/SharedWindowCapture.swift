@@ -8,6 +8,9 @@ struct SharedWindowFrame: Sendable {
     let image: CGImage
     let windowID: CGWindowID
     let geometry: WindowFrameGeometry
+    let streamID: UUID
+    let imageID: UUID
+    let sample: CaptureSample
 }
 
 @MainActor
@@ -22,7 +25,10 @@ final class SharedWindowCapture: NSObject, SCContentSharingPickerObserver, SCStr
     private(set) var isPreparing = false
     private(set) var message: String?
     var hasSource: Bool { stream != nil }
-    var frame: SharedWindowFrame? { selectionPaused ? nil : output?.latest() }
+    var frame: SharedWindowFrame? {
+        guard !selectionPaused, let frame = output?.latest(), frame.sample.isFresh else { return nil }
+        return frame
+    }
 
     @available(macOS 15.2, *)
     func chooseWindow() {
@@ -161,6 +167,7 @@ private final class WindowFrameOutput: NSObject, SCStreamOutput, @unchecked Send
     private let lock = NSLock()
     private var frame: SharedWindowFrame?
     private let windowID: CGWindowID
+    private let streamID = UUID()
 
     init(windowID: CGWindowID) {
         self.windowID = windowID
@@ -177,12 +184,19 @@ private final class WindowFrameOutput: NSObject, SCStreamOutput, @unchecked Send
               let attachments = (CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: false)
                                  as? [[SCStreamFrameInfo: Any]])?.first,
               let raw = attachments[.status] as? Int, let status = SCFrameStatus(rawValue: raw) else { return }
-        if status != .complete {
-            if status != .idle {
-                lock.lock()
-                frame = nil
-                lock.unlock()
+        let evidence = CaptureSample()
+        if status == .idle {
+            // ScreenCaptureKit has independently confirmed the previous image is unchanged.
+            lock.withLock {
+                if let frame {
+                    self.frame = SharedWindowFrame(image: frame.image, windowID: windowID, geometry: frame.geometry,
+                                                   streamID: streamID, imageID: frame.imageID, sample: evidence)
+                }
             }
+            return
+        }
+        guard status == .complete || status == .started else {
+            lock.withLock { frame = nil }
             return
         }
         guard let buffer = sample.imageBuffer else { return }
@@ -203,8 +217,9 @@ private final class WindowFrameOutput: NSObject, SCStreamOutput, @unchecked Send
         let imageCrop = CGRect(x: crop.minX, y: image.extent.height - crop.maxY,
                                width: crop.width, height: crop.height)
         guard !crop.isEmpty, let captured = context.createCGImage(image, from: imageCrop) else { return }
-        lock.lock()
-        frame = SharedWindowFrame(image: captured, windowID: windowID, geometry: geometry)
-        lock.unlock()
+        lock.withLock {
+            frame = SharedWindowFrame(image: captured, windowID: windowID, geometry: geometry,
+                                      streamID: streamID, imageID: evidence.id, sample: evidence)
+        }
     }
 }
