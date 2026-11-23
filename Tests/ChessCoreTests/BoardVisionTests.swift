@@ -23,7 +23,7 @@ final class BoardVisionTests: XCTestCase {
 
     func testDetectsBothLastMoveHighlightColors() throws {
         let marks = [24, 27]
-        let raster = try makeRaster(drawBoard: true, highlighted: marks)
+        let raster = try makeRaster(drawBoard: true, highlighted: marks, occluded: 27)
         let found = try XCTUnwrap(BoardVision().findBoard(in: raster))
         let detected = (0..<64).filter { index in
             let column = index % 8, row = index / 8
@@ -46,7 +46,8 @@ final class BoardVisionTests: XCTestCase {
         }
     }
 
-    private func makeRaster(drawBoard: Bool, highlighted: [Int] = [], eightOn: Side? = nil) throws -> Raster {
+    private func makeRaster(drawBoard: Bool, highlighted: [Int] = [], occluded: Int? = nil,
+                            eightOn: Side? = nil) throws -> Raster {
         let color = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
         let context = try XCTUnwrap(CGContext(data: nil, width: 550, height: 422, bitsPerComponent: 8,
                                              bytesPerRow: 550 * 4, space: color,
@@ -71,6 +72,12 @@ final class BoardVisionTests: XCTestCase {
                     context.fill(CGRect(x: 107 + col * 42, y: 43 + (7 - row) * 42, width: 42, height: 42))
                 }
             }
+        }
+        if let occluded {
+            context.setFillColor(red: 0.26, green: 0.26, blue: 0.26, alpha: 1)
+            let x = 107 + occluded % 8 * 42
+            let y = 43 + (7 - occluded / 8) * 42
+            context.fill(CGRect(x: x + 5, y: y + 5, width: 32, height: 32))
         }
         if let eightOn {
             let row = eightOn == .white ? 0 : 7

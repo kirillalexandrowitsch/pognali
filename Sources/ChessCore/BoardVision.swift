@@ -43,14 +43,19 @@ public struct Raster: Sendable {
     }
 
     func isHighlighted(_ rect: CGRect, expected: UInt8) -> Bool {
-        let samples = [(0.23, 0.18), (0.77, 0.18), (0.16, 0.50), (0.84, 0.50),
-                       (0.23, 0.84), (0.77, 0.84)]
-        return samples.filter { x, y in
+        // The piece can cover the middle of a highlighted square at capture scale.
+        // Sample inside the four edges, away from the rank and file labels.
+        func matches(_ x: Double, _ y: Double) -> Bool {
             let px = min(width - 1, max(0, Int(rect.minX + x * rect.width)))
             let py = min(height - 1, max(0, Int(rect.minY + y * rect.height)))
             let (r, g, b) = color(px, py)
             return highlightedColor(r, g, b) == expected
-        }.count >= 4
+        }
+        let votes = [0.26, 0.50, 0.74].reduce(0) { count, offset in
+            count + [matches(offset, 0.09), matches(offset, 0.91),
+                     matches(0.09, offset), matches(0.91, offset)].filter { $0 }.count
+        }
+        return votes >= 6
     }
 
     func cornerRank(in rect: CGRect, foreground: UInt8) -> Int? {
