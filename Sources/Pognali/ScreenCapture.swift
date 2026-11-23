@@ -2,7 +2,7 @@ import ChessCore
 import CoreGraphics
 import ScreenCaptureKit
 
-struct ScreenRegion: Sendable {
+struct ScreenRegion: Equatable, Sendable {
     let displayID: CGDirectDisplayID
     let normalized: CGRect
 }

@@ -14,6 +14,9 @@ final class AnalysisCoordinator {
     private var bottom: Side?
     private var player: Side?
     private var region: ScreenRegion?
+    private var manualRegion: ScreenRegion?
+    private var selection: BoardSelection?
+    private var lastObserved: ObservedBoard?
     private var current: Position?
     private var candidate: [Piece?]?
     private var repeatCount = 0
@@ -28,6 +31,9 @@ final class AnalysisCoordinator {
         self.model = model
         self.panel = panel
         model.requestPermission = { [weak self] in self?.requestPermission() }
+        model.selectBoard = { [weak self] in self?.selectBoard() }
+        model.resumeAutomaticDetection = { [weak self] in self?.setManualRegion(nil) }
+        model.pastePosition = { [weak self] in self?.pastePosition() }
         subscription = model.$analysisEnabled.dropFirst().sink { [weak self] enabled in
             DispatchQueue.main.async { self?.analysisToggled(enabled) }
         }
@@ -50,6 +56,8 @@ final class AnalysisCoordinator {
     func close() {
         loop?.cancel()
         loop = nil
+        selection?.close()
+        selection = nil
         overlay.hide()
         engine.close()
     }
@@ -65,20 +73,28 @@ final class AnalysisCoordinator {
     }
 
     private func scan() async -> UInt64 {
+        if selection != nil { return 240_000_000 }
         guard CGPreflightScreenCaptureAccess() else {
+            if model.manualSelectionAvailable { model.manualSelectionAvailable = false }
             if !model.permissionNeeded { model.permissionNeeded = true }
             clearReading()
             status("Screen access required", "Allow screen capture in macOS settings", available: false)
             return 1_000_000_000
         }
         if model.permissionNeeded { model.permissionNeeded = false }
+        if !model.manualSelectionAvailable { model.manualSelectionAvailable = true }
+        if let manualRegion, NSScreen.forDisplay(manualRegion.displayID) == nil {
+            setManualRegion(nil)
+        }
 
         do {
-            let reading = try await capture.read(preferred: region?.displayID, manual: nil)
+            let regionAtStart = manualRegion
+            let reading = try await capture.read(preferred: region?.displayID, manual: regionAtStart)
             guard !Task.isCancelled else { return 0 }
+            guard selection == nil, regionAtStart == manualRegion else { return 240_000_000 }
             accept(reading)
         } catch {
-            if !Task.isCancelled {
+            if !Task.isCancelled, selection == nil {
                 clearReading()
                 status("Display unavailable", "Checking the display connection…", available: false)
             }
@@ -101,7 +117,9 @@ final class AnalysisCoordinator {
             }
         }
         region = reading.region
+        lastObserved = reading.board
         guard let observed = reading.board else {
+            if model.fenImportAvailable { model.fenImportAvailable = false }
             candidate = nil
             current = nil
             invalidateAnalysis()
@@ -127,6 +145,7 @@ final class AnalysisCoordinator {
             invalidateAnalysis()
         }
         if repeatCount == 1 {
+            if model.fenImportAvailable { model.fenImportAvailable = false }
             status("Checking the position…", "Updating the board after the move", available: false)
             return
         }
@@ -140,7 +159,8 @@ final class AnalysisCoordinator {
             candidate = position.board
             show(position)
         } else {
-            status("Board found", "Start from the initial position to track moves", available: false)
+            if !model.fenImportAvailable { model.fenImportAvailable = true }
+            status("Board found", "Start from the first move or paste FEN from the menu", available: false)
         }
     }
 
@@ -150,6 +170,8 @@ final class AnalysisCoordinator {
     }
 
     private func show(_ position: Position) {
+        if model.fenImportAvailable { model.fenImportAvailable = false }
+        if position == .initial && tracker.moves.isEmpty { startPosition = .initial }
         let changed = current != position
         current = position
         if changed {
@@ -227,10 +249,60 @@ final class AnalysisCoordinator {
 
     private func clearReading() {
         region = nil
+        lastObserved = nil
+        if model.fenImportAvailable { model.fenImportAvailable = false }
         candidate = nil
         repeatCount = 0
         current = nil
         invalidateAnalysis()
+    }
+
+    private func selectBoard() {
+        guard selection == nil else { return }
+        let screen = region.flatMap { NSScreen.forDisplay($0.displayID) } ??
+            NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? panel.panel.screen
+        guard let screen,
+              let picker = BoardSelection(screen: screen, initial: region, finish: { [weak self] region in
+                  guard let self else { return }
+                  self.selection = nil
+                  if let region { self.setManualRegion(region) }
+                  self.panel.panel.orderFrontRegardless()
+              }) else { return }
+        model.menuOpen = false
+        invalidateAnalysis()
+        current = nil
+        selection = picker
+        picker.show()
+    }
+
+    private func setManualRegion(_ region: ScreenRegion?) {
+        manualRegion = region
+        model.usingManualSelection = region != nil
+        model.menuOpen = false
+        clearReading()
+    }
+
+    private func pastePosition() {
+        guard let observed = lastObserved,
+              let text = NSPasteboard.general.string(forType: .string),
+              let position = Position(fen: text) else {
+            status("Could not import position", "Copy the full FEN string and try again", available: false)
+            return
+        }
+        let orientation = bottom ?? observed.likelyBottom
+        guard let matched = [orientation, orientation.opposite].first(where: {
+            observed.position(bottom: $0) == position.board
+        }) else {
+            status("FEN does not match the board", "Copy the FEN for the visible position", available: false)
+            return
+        }
+        rememberOrientation(matched)
+        tracker.reset(to: position)
+        startPosition = position
+        candidate = position.board
+        repeatCount = 2
+        model.menuOpen = false
+        show(position)
     }
 
     private func status(_ title: String, _ detail: String, available: Bool) {

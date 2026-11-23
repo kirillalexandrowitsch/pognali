@@ -97,6 +97,14 @@ struct PanelView: View {
                     .tint(.black).labelsHidden()
                     .accessibilityLabel("Panel transparency")
             }
+            if model.fenImportAvailable {
+                Divider()
+                Button(action: model.pastePosition) {
+                    Label("Paste FEN position", systemImage: "clipboard")
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .buttonStyle(.plain)
+            }
             if model.manualSelectionAvailable {
                 Divider()
                 Button(action: model.selectBoard) {
@@ -104,6 +112,13 @@ struct PanelView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .buttonStyle(.plain)
+                if model.usingManualSelection {
+                    Button(action: model.resumeAutomaticDetection) {
+                        Label("Detect board automatically", systemImage: "magnifyingglass")
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .buttonStyle(.plain)
+                }
             }
         }
         .font(.system(size: 13))
