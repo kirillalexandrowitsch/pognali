@@ -10,11 +10,9 @@ public struct PositionTracker {
     }
 
     public mutating func observe(_ board: [Piece?]) -> Position? {
-        if board == Position.initial.board {
-            reset(to: .initial)
-            return position
+        guard let position else {
+            return startIfInitial(board)
         }
-        guard let position else { return nil }
         if board == position.board { return position }
         let candidates = position.legalMoves().map { ($0, position.applying($0)) }
         if let (move, next) = candidates.first(where: { $0.1.board == board }) {
@@ -35,9 +33,15 @@ public struct PositionTracker {
                 match = (first, second, result)
             }
         }
-        guard let match else { return nil }
+        guard let match else { return startIfInitial(board) }
         self.position = match.result
         moves.append(contentsOf: [match.first, match.second])
         return match.result
+    }
+
+    private mutating func startIfInitial(_ board: [Piece?]) -> Position? {
+        guard board == Position.initial.board else { return nil }
+        reset(to: .initial)
+        return position
     }
 }

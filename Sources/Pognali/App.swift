@@ -6,6 +6,7 @@ import SwiftUI
 final class PognaliDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let model = PanelModel()
     private var controller: PanelController?
+    private var analysis: AnalysisCoordinator?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let mainMenu = NSMenu()
@@ -21,7 +22,18 @@ final class PognaliDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         controller.panel.delegate = self
         controller.show()
         self.controller = controller
+        let analysis = AnalysisCoordinator(model: model, panel: controller)
+        self.analysis = analysis
+        analysis.start()
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        NSApp.terminate(nil)
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        analysis?.close()
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
