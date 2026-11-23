@@ -9,6 +9,6 @@ let package = Package(
         .target(name: "ChessCore"),
         .executableTarget(name: "Pognali", dependencies: ["ChessCore"]),
         .testTarget(name: "ChessCoreTests", dependencies: ["ChessCore"]),
-        .testTarget(name: "PognaliTests", dependencies: ["Pognali", "ChessCore"])
+        .testTarget(name: "PognaliTests", dependencies: ["Pognali", "ChessCore"], resources: [.copy("Fixtures")])
     ]
 )

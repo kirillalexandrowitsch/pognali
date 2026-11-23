@@ -32,3 +32,5 @@ The script downloads the official Stockfish 19 release, verifies its SHA-256 che
     POGNALI_TEST_STOCKFISH="$PWD/dist/Pognali.app/Contents/Helpers/stockfish" swift test
 
 The first command tests board geometry, move rules, and parsing engine output. The second also confirms that Stockfish starts analysis for a new position and discards results from an interrupted search.
+
+Recognition tests use crops of the Chess.com analysis board with the green theme and Neo pieces. The sequence skips a frame between 1. e4 and 1… e5 and ends with the same position on a flipped board at a different scale. These tests run without a browser or Chess.com account.
