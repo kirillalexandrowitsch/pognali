@@ -64,10 +64,12 @@ final class PanelController {
         panel.isReleasedWhenClosed = false
         panel.becomesKeyOnlyIfNeeded = false
         panel.configureAsAssistantOverlay(level: .statusBar)
+        panel.collectionBehavior.insert(.fullScreenDisallowsTiling)
         panel.appearance = NSAppearance(named: .aqua)
         panel.backgroundColor = .white
         panel.contentView = content
         panel.title = model.displayName
+        panel.standardWindowButton(.zoomButton)?.isEnabled = false
 
         model.$displayName.sink { [weak panel] in panel?.title = $0 }.store(in: &subscriptions)
         NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.activeSpaceDidChangeNotification)

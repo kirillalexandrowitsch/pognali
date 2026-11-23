@@ -54,6 +54,21 @@ final class PanelControlTests: XCTestCase {
     }
 
     @MainActor
+    func testPanelDisablesUserResizingAndZoom() throws {
+        _ = NSApplication.shared
+        let controller = PanelController(model: PanelModel())
+        let panel = controller.panel
+        let frame = panel.frame
+        XCTAssertFalse(panel.styleMask.contains(.resizable))
+        XCTAssertFalse(try XCTUnwrap(panel.standardWindowButton(.zoomButton)).isEnabled)
+        XCTAssertTrue(panel.collectionBehavior.contains(.fullScreenDisallowsTiling))
+        panel.zoom(nil)
+        panel.toggleFullScreen(nil)
+        XCTAssertEqual(panel.frame, frame)
+        XCTAssertFalse(panel.styleMask.contains(.fullScreen))
+    }
+
+    @MainActor
     func testPanelParticipatesInOtherAppsFullScreenSpacesWithoutAPin() {
         _ = NSApplication.shared
         let controller = PanelController(model: PanelModel())
