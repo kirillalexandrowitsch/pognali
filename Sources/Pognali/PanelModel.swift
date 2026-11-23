@@ -16,7 +16,6 @@ final class PanelModel: ObservableObject {
     @Published var analysisEnabled = false
     @Published var hint: DisplayedHint?
     @Published var menuOpen = false
-    @Published var pinned = true
     @Published var showEvaluation = UserDefaults.standard.object(forKey: "showEvaluation") as? Bool ?? true {
         didSet { UserDefaults.standard.set(showEvaluation, forKey: "showEvaluation") }
     }

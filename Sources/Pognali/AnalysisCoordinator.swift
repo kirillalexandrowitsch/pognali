@@ -25,7 +25,8 @@ final class AnalysisCoordinator {
     private var bestMove: Move?
     private var bestDepth = 0
     private var loop: Task<Void, Never>?
-    private var subscription: AnyCancellable?
+    private var subscriptions = Set<AnyCancellable>()
+    private var spaceGeneration = 0
 
     init(model: PanelModel, panel: PanelController) {
         self.model = model
@@ -34,9 +35,13 @@ final class AnalysisCoordinator {
         model.selectBoard = { [weak self] in self?.selectBoard() }
         model.resumeAutomaticDetection = { [weak self] in self?.setManualRegion(nil) }
         model.pastePosition = { [weak self] in self?.pastePosition() }
-        subscription = model.$analysisEnabled.dropFirst().sink { [weak self] enabled in
+        model.$analysisEnabled.dropFirst().sink { [weak self] enabled in
             DispatchQueue.main.async { self?.analysisToggled(enabled) }
-        }
+        }.store(in: &subscriptions)
+        NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.activeSpaceDidChangeNotification)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.activeSpaceChanged() }
+            .store(in: &subscriptions)
         engine.onLine = { [weak self] id, result in self?.received(id, result) }
         engine.onBestMove = { [weak self] id, move in self?.finished(id, move) }
         engine.onError = { [weak self] message in self?.engineFailed(message) }
@@ -72,6 +77,14 @@ final class AnalysisCoordinator {
         }
     }
 
+    private func activeSpaceChanged() {
+        spaceGeneration &+= 1
+        clearReading()
+        if !model.permissionNeeded {
+            status("Find the board", "", available: false)
+        }
+    }
+
     private func scan() async -> UInt64 {
         if selection != nil { return 240_000_000 }
         guard CGPreflightScreenCaptureAccess() else {
@@ -87,14 +100,16 @@ final class AnalysisCoordinator {
             setManualRegion(nil)
         }
 
+        let generation = spaceGeneration
         do {
             let regionAtStart = manualRegion
             let reading = try await capture.read(preferred: region?.displayID, manual: regionAtStart)
             guard !Task.isCancelled else { return 0 }
-            guard selection == nil, regionAtStart == manualRegion else { return 240_000_000 }
+            guard selection == nil, regionAtStart == manualRegion,
+                  generation == spaceGeneration else { return 240_000_000 }
             accept(reading)
         } catch {
-            if !Task.isCancelled, selection == nil {
+            if !Task.isCancelled, selection == nil, generation == spaceGeneration {
                 clearReading()
                 status("Display unavailable", "Checking the display connection…", available: false)
             }
