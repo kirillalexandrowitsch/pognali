@@ -1,9 +1,16 @@
 import AppKit
 
 struct DesktopWindow: Equatable, Sendable {
+    struct Identity: Equatable {
+        let id: CGWindowID
+        let owner: pid_t
+    }
+
     let id: CGWindowID
     let owner: pid_t
     let bounds: CGRect
+
+    var identity: Identity { Identity(id: id, owner: owner) }
 }
 
 struct DesktopVisibility: Sendable {
