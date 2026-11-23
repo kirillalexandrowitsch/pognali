@@ -32,8 +32,7 @@ final class BoardOverlay {
         window.hasShadow = false
         window.ignoresMouseEvents = true
         window.isReleasedWhenClosed = false
-        window.level = .floating
-        window.collectionBehavior = [.transient, .moveToActiveSpace, .fullScreenAuxiliary, .ignoresCycle]
+        window.configureAsAssistantOverlay(level: .statusBar)
         window.contentView = view
     }
 

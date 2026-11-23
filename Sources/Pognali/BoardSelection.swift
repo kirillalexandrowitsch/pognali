@@ -11,15 +11,16 @@ final class BoardSelection {
         guard let id = screen.displayID else { return nil }
         let size = screen.frame.size
         canvas = SelectionCanvas(frame: NSRect(origin: .zero, size: size))
-        window = SelectionWindow(contentRect: screen.frame, styleMask: .borderless,
+        window = SelectionWindow(contentRect: screen.frame, styleMask: [.borderless, .nonactivatingPanel],
                                  backing: .buffered, defer: false, screen: screen)
         window.setFrame(screen.frame, display: false)
         window.isOpaque = false
         window.backgroundColor = .clear
         window.hasShadow = false
         window.isReleasedWhenClosed = false
-        window.level = .modalPanel
-        window.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary, .ignoresCycle]
+        window.level = .popUpMenu
+        window.hidesOnDeactivate = false
+        window.collectionBehavior = [.moveToActiveSpace, .canJoinAllApplications, .fullScreenAuxiliary, .ignoresCycle]
         window.contentView = canvas
 
         if let initial, initial.displayID == id {
@@ -44,7 +45,7 @@ final class BoardSelection {
         canvas.onChange(canvas.selection)
 
         let title = NSScreen.screens.firstIndex { $0.displayID == id }.map { "Дисплей \($0 + 1)" } ?? ""
-        let controls = NSHostingView(rootView: SelectionControls(state: state, display: title,
+        let controls = SelectionHostingView(rootView: SelectionControls(state: state, display: title,
                                                                   abort: abort, confirm: confirm))
         controls.frame = NSRect(x: max(10, size.width - 371), y: max(10, size.height - 185),
                                 width: 350, height: 153)
@@ -53,7 +54,6 @@ final class BoardSelection {
     }
 
     func show() {
-        NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
         window.makeFirstResponder(canvas)
     }
@@ -94,7 +94,11 @@ private struct SelectionControls: View {
     }
 }
 
-private final class SelectionWindow: NSWindow {
+private final class SelectionHostingView: NSHostingView<SelectionControls> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
+private final class SelectionWindow: NSPanel {
     var cancelSelection: () -> Void = {}
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }

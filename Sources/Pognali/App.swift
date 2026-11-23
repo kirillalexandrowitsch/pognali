@@ -24,7 +24,13 @@ final class PognaliDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let analysis = AnalysisCoordinator(model: model, panel: controller)
         self.analysis = analysis
         analysis.start()
-        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        guard let panel = controller?.panel else { return true }
+        if panel.isMiniaturized { panel.deminiaturize(nil) }
+        panel.orderFrontRegardless()
+        return false
     }
 
     func windowWillClose(_ notification: Notification) {
@@ -48,47 +54,35 @@ final class PanelController {
     init(model: PanelModel) {
         self.model = model
         content = PanelView(model: model)
-        panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 350, height: 114),
-                        styleMask: [.titled, .closable, .miniaturizable, .utilityWindow],
-                        backing: .buffered, defer: false)
+        panel = AssistantPanel(contentRect: NSRect(x: 0, y: 0, width: PanelView.width, height: 114),
+                               styleMask: [.titled, .closable, .miniaturizable, .nonactivatingPanel],
+                               backing: .buffered, defer: false)
         panel.isReleasedWhenClosed = false
-        panel.hidesOnDeactivate = false
+        panel.becomesKeyOnlyIfNeeded = false
+        panel.configureAsAssistantOverlay(level: .statusBar)
         panel.appearance = NSAppearance(named: .aqua)
         panel.backgroundColor = .white
-        panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
         panel.contentView = content
         panel.title = model.displayName
 
-        let pin = NSButton(image: NSImage(systemSymbolName: "pin.fill",
-                                           accessibilityDescription: "Поверх окон") ?? NSImage(),
-                           target: self, action: #selector(togglePin))
-        pin.isBordered = false
-        pin.setFrameSize(NSSize(width: 24, height: 22))
-        pin.toolTip = "Закрепить поверх окон"
-        let accessory = NSTitlebarAccessoryViewController()
-        accessory.layoutAttribute = .right
-        accessory.view = pin
-        panel.addTitlebarAccessoryViewController(accessory)
-
         model.$displayName.sink { [weak panel] in panel?.title = $0 }.store(in: &subscriptions)
-        model.$pinned.sink { [weak panel, weak pin] pinned in
-            panel?.level = pinned ? .floating : .normal
-            pin?.image = NSImage(systemSymbolName: pinned ? "pin.fill" : "pin",
-                                 accessibilityDescription: "Поверх окон")
-        }.store(in: &subscriptions)
+        NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.activeSpaceDidChangeNotification)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak panel] _ in
+                guard let panel, panel.isVisible, !panel.isMiniaturized else { return }
+                panel.orderFrontRegardless()
+            }.store(in: &subscriptions)
         model.$transparency.sink { [weak panel] in panel?.alphaValue = 1 - $0 }.store(in: &subscriptions)
         model.objectWillChange.sink { [weak self] _ in
             DispatchQueue.main.async { self?.resize() }
         }.store(in: &subscriptions)
     }
 
-    @objc private func togglePin() { model.pinned.toggle() }
-
     func show() {
         resize()
         let area = (NSScreen.main?.visibleFrame ?? .zero).insetBy(dx: 20, dy: 20)
         panel.setFrameTopLeftPoint(NSPoint(x: area.maxX - panel.frame.width, y: area.maxY))
-        panel.makeKeyAndOrderFront(nil)
+        panel.orderFrontRegardless()
     }
 
     func placeBesideBoard(_ board: NSRect, on screen: NSScreen) {

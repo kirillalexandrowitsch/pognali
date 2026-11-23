@@ -32,6 +32,9 @@ final class PanelControlTests: XCTestCase {
         let collapsedHeight = panel.frame.height
         XCTAssertGreaterThan(collapsedHeight, 100)
         XCTAssertTrue(more.acceptsFirstMouse(for: nil))
+        content.layoutSubtreeIfNeeded()
+        let hitPoint = more.convert(NSPoint(x: more.bounds.midX, y: more.bounds.midY), to: content.superview)
+        XCTAssertTrue(content.hitTest(hitPoint) === more, "The whole menu button is clickable")
 
         more.performClick(nil)
         XCTAssertTrue(model.menuOpen)
@@ -42,6 +45,20 @@ final class PanelControlTests: XCTestCase {
         XCTAssertFalse(model.menuOpen)
         await afterQueuedRedraw()
         XCTAssertEqual(panel.frame.height, collapsedHeight, accuracy: 1)
+    }
+
+    @MainActor
+    func testPanelParticipatesInOtherAppsFullScreenSpacesWithoutAPin() {
+        _ = NSApplication.shared
+        let controller = PanelController(model: PanelModel())
+        let panel = controller.panel
+        XCTAssertTrue(panel.canBecomeKey)
+        XCTAssertFalse(panel.hidesOnDeactivate)
+        XCTAssertEqual(panel.level, .statusBar)
+        XCTAssertTrue(panel.collectionBehavior.contains(.canJoinAllSpaces))
+        XCTAssertTrue(panel.collectionBehavior.contains(.canJoinAllApplications))
+        XCTAssertTrue(panel.collectionBehavior.contains(.fullScreenAuxiliary))
+        XCTAssertTrue(panel.titlebarAccessoryViewControllers.isEmpty)
     }
 
     @MainActor
