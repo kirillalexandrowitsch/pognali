@@ -60,10 +60,14 @@ actor ScreenCapture {
 
     func read(shared frame: SharedWindowFrame, manual: ScreenRegion?, desktop: DesktopVisibility) -> ScreenReading? {
         guard let window = desktop.visibleWindow(id: frame.windowID) else {
-            noteWindowReading("Selected window does not have a visible frame")
+            let listed = desktop.windows.contains { $0.id == frame.windowID }
+            noteWindowReading(listed ? "Selected window is in the background" : "Selected window is not on screen")
             return nil
         }
-        guard let windowRect = frame.geometry.screenBounds(for: window.bounds) else { return nil }
+        guard let windowRect = frame.geometry.screenBounds(for: window.bounds) else {
+            noteWindowReading("Selected window and captured frame geometry do not match")
+            return nil
+        }
         let imageRect = frame.geometry.contentInRaster
         let manualRect = manual.map {
             let onScreen = CaptureGeometry.project($0.normalized, into: CGDisplayBounds($0.displayID))
