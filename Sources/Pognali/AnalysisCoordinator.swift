@@ -15,6 +15,7 @@ final class AnalysisCoordinator {
     private var bottom: Side?
     private var player: Side?
     private var region: ScreenRegion?
+    private var sourceWindow: DesktopWindow?
     private var manualRegion: ScreenRegion?
     private var selection: BoardSelection?
     private var lastObserved: ObservedBoard?
@@ -27,7 +28,7 @@ final class AnalysisCoordinator {
     private var bestDepth = 0
     private var loop: Task<Void, Never>?
     private var subscriptions = Set<AnyCancellable>()
-    private var spaceGeneration = 0
+    private var captureGeneration = 0
 
     init(model: PanelModel, panel: PanelController) {
         self.model = model
@@ -41,7 +42,16 @@ final class AnalysisCoordinator {
         }.store(in: &subscriptions)
         NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.activeSpaceDidChangeNotification)
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in self?.activeSpaceChanged() }
+            .sink { [weak self] _ in self?.desktopChanged() }
+            .store(in: &subscriptions)
+        NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didActivateApplicationNotification)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] notification in
+                let application = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+                if application?.processIdentifier != ProcessInfo.processInfo.processIdentifier {
+                    self?.desktopChanged()
+                }
+            }
             .store(in: &subscriptions)
         engine.onLine = { [weak self] id, result in self?.received(id, result) }
         engine.onBestMove = { [weak self] id, move in self?.finished(id, move) }
@@ -72,6 +82,7 @@ final class AnalysisCoordinator {
     private func requestPermission() {
         if #available(macOS 15.2, *) {
             model.menuOpen = false
+            captureGeneration &+= 1
             clearReading()
             sharedWindow.chooseWindow()
             return
@@ -85,8 +96,8 @@ final class AnalysisCoordinator {
         }
     }
 
-    private func activeSpaceChanged() {
-        spaceGeneration &+= 1
+    private func desktopChanged() {
+        captureGeneration &+= 1
         clearReading()
         if !model.permissionNeeded {
             status("Найти доску", "", available: false)
@@ -121,27 +132,30 @@ final class AnalysisCoordinator {
             setManualRegion(nil)
         }
 
-        let generation = spaceGeneration
+        let desktop = DesktopVisibility.current()
+        let generation = captureGeneration
         do {
             let regionAtStart = manualRegion
             let reading: ScreenReading?
             if let sharedFrame {
-                reading = await capture.read(shared: sharedFrame, manual: regionAtStart)
+                reading = await capture.read(shared: sharedFrame, manual: regionAtStart, desktop: desktop)
             } else {
-                reading = try await capture.read(preferred: region?.displayID, manual: regionAtStart)
+                reading = try await capture.read(preferred: region?.displayID, manual: regionAtStart,
+                                                 desktop: desktop)
             }
             guard !Task.isCancelled else { return 0 }
             guard selection == nil, regionAtStart == manualRegion,
-                  generation == spaceGeneration, !sharedWindow.isPreparing,
-                  sharedFrame == nil || sharedWindow.hasSource else { return 240_000_000 }
+                  generation == captureGeneration, !sharedWindow.isPreparing,
+                  (sharedFrame != nil) == sharedWindow.hasSource,
+                  sharedFrame?.windowID == sharedWindow.frame?.windowID else { return 160_000_000 }
             accept(reading)
         } catch {
-            if !Task.isCancelled, selection == nil, generation == spaceGeneration {
+            if !Task.isCancelled, selection == nil, generation == captureGeneration {
                 clearReading()
                 status("Экран недоступен", "Проверяем подключение дисплея…", available: false)
             }
         }
-        return region == nil ? 650_000_000 : 240_000_000
+        return region == nil ? 330_000_000 : 160_000_000
     }
 
     private func showCaptureStatus(_ title: String, _ detail: String) {
@@ -164,7 +178,8 @@ final class AnalysisCoordinator {
     }
 
     private func accept(_ reading: ScreenReading?) {
-        guard let reading, let screen = NSScreen.forDisplay(reading.region.displayID) else {
+        guard let reading, isForeground(reading.window),
+              let screen = NSScreen.forDisplay(reading.region.displayID) else {
             clearReading()
             status("Найти доску", "", available: false)
             return
@@ -177,6 +192,7 @@ final class AnalysisCoordinator {
                 panel.placeBesideBoard(screen.rect(for: reading.region), on: screen)
             }
         }
+        sourceWindow = reading.window
         region = reading.region
         lastObserved = reading.board
         guard let observed = reading.board else {
@@ -187,7 +203,6 @@ final class AnalysisCoordinator {
             status("Распознаём фигуры…", "Оставь доску полностью видимой", available: false)
             return
         }
-
         let orientation = bottom ?? observed.likelyBottom
         let board = observed.position(bottom: orientation)
         if candidate == board {
@@ -238,7 +253,7 @@ final class AnalysisCoordinator {
         if changed {
             invalidateAnalysis()
             refresh()
-        } else if let bestMove, let bottom, let region {
+        } else if model.analysisEnabled, let bestMove, let bottom, let region {
             overlay.show(bestMove, bottom: bottom, region: region)
         }
     }
@@ -285,7 +300,16 @@ final class AnalysisCoordinator {
     }
 
     private func present(_ move: Move, evaluation: String?, continuation: String) {
-        guard let current, let bottom, let region else { return }
+        guard model.analysisEnabled, let current, let bottom, let region, let sourceWindow,
+              isForeground(sourceWindow) else { return }
+        if bestMove == nil {
+            let board = CaptureGeometry.project(region.normalized, into: CGDisplayBounds(region.displayID))
+            guard DesktopVisibility.current().visibleWindow(containing: board, matching: sourceWindow.id)
+                    == sourceWindow else {
+                desktopChanged()
+                return
+            }
+        }
         status(current.turn == .white ? "Ход белых" : "Ход чёрных", "", available: true)
         let hint = DisplayedHint(move: move.display, evaluation: evaluation, continuation: continuation)
         if model.hint != hint { model.hint = hint }
@@ -310,12 +334,18 @@ final class AnalysisCoordinator {
 
     private func clearReading() {
         region = nil
+        sourceWindow = nil
         lastObserved = nil
         if model.fenImportAvailable { model.fenImportAvailable = false }
         candidate = nil
         repeatCount = 0
         current = nil
         invalidateAnalysis()
+    }
+
+    private func isForeground(_ window: DesktopWindow) -> Bool {
+        let foreground = DesktopVisibility.foregroundProcess
+        return foreground == window.owner || foreground == ProcessInfo.processInfo.processIdentifier
     }
 
     private func selectBoard() {
@@ -338,6 +368,7 @@ final class AnalysisCoordinator {
 
     private func setManualRegion(_ region: ScreenRegion?) {
         manualRegion = region
+        captureGeneration &+= 1
         model.usingManualSelection = region != nil
         model.menuOpen = false
         clearReading()

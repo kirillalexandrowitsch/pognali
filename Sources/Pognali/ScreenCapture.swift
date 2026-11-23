@@ -11,6 +11,7 @@ struct ScreenRegion: Equatable, Sendable {
 struct ScreenReading: Sendable {
     let region: ScreenRegion
     let board: ObservedBoard?
+    let window: DesktopWindow
 }
 
 actor ScreenCapture {
@@ -21,7 +22,8 @@ actor ScreenCapture {
     private var expires = Date.distantPast
     private let longEdge = 1600.0
 
-    func read(preferred: CGDirectDisplayID?, manual: ScreenRegion?) async throws -> ScreenReading? {
+    func read(preferred: CGDirectDisplayID?, manual: ScreenRegion?,
+              desktop: DesktopVisibility) async throws -> ScreenReading? {
         let sources = try await availableSources()
         let ownPID = ProcessInfo.processInfo.processIdentifier
         let excluded = sources.applications.filter { $0.processID == ownPID }
@@ -36,7 +38,8 @@ actor ScreenCapture {
         for display in displays {
             try Task.checkCancellation()
             do {
-                guard let reading = try await read(display: display, excluding: excluded, manual: manual) else {
+                guard let reading = try await read(display: display, excluding: excluded, manual: manual,
+                                                   desktop: desktop) else {
                     continue
                 }
                 if reading.board != nil { return reading }
@@ -50,19 +53,13 @@ actor ScreenCapture {
         return nil
     }
 
-    func read(shared frame: SharedWindowFrame, manual: ScreenRegion?) -> ScreenReading? {
-        let windows = CGWindowListCopyWindowInfo(.optionIncludingWindow, frame.windowID)
-            as? [[String: Any]]
-        guard let window = windows?.first,
-              window[kCGWindowIsOnscreen as String] as? Bool != false,
-              let bounds = window[kCGWindowBounds as String] as? NSDictionary,
-              let windowRect = CGRect(dictionaryRepresentation: bounds as CFDictionary),
-              let raster = Raster(image: frame.image),
-              windowRect.width > 0, windowRect.height > 0 else {
+    func read(shared frame: SharedWindowFrame, manual: ScreenRegion?, desktop: DesktopVisibility) -> ScreenReading? {
+        guard let window = desktop.visibleWindow(id: frame.windowID),
+              let raster = Raster(image: frame.image) else {
             noteWindowReading("Selected window does not have a visible frame")
             return nil
         }
-
+        let windowRect = window.bounds
         let imageRect = CGRect(x: 0, y: 0, width: raster.width, height: raster.height)
         let manualRect = manual.map {
             let onScreen = CaptureGeometry.project($0.normalized, into: CGDisplayBounds($0.displayID))
@@ -74,6 +71,10 @@ actor ScreenCapture {
         }
         let onScreen = CaptureGeometry.project(CaptureGeometry.normalize(geometry.rect, in: imageRect),
                                                into: windowRect)
+        guard desktop.visibleWindow(containing: onScreen, matching: window.id) != nil else {
+            noteWindowReading("Selected window is covered at the board")
+            return nil
+        }
         var count: UInt32 = 0
         guard CGGetDisplaysWithRect(onScreen, 0, nil, &count) == .success, count > 0 else { return nil }
         var displays = [CGDirectDisplayID](repeating: 0, count: Int(count))
@@ -88,7 +89,7 @@ actor ScreenCapture {
                                   normalized: CaptureGeometry.normalize(onScreen, in: CGDisplayBounds(displayID)))
         let board = vision.recognize(in: raster, geometry: geometry)
         noteWindowReading(board == nil ? "Board grid found; pieces are uncertain" : "Board and pieces recognized")
-        return ScreenReading(region: region, board: board)
+        return ScreenReading(region: region, board: board, window: window)
     }
 
     private func noteWindowReading(_ message: String) {
@@ -106,7 +107,7 @@ actor ScreenCapture {
     }
 
     private func read(display: SCDisplay, excluding apps: [SCRunningApplication],
-                      manual: ScreenRegion?) async throws -> ScreenReading? {
+                      manual: ScreenRegion?, desktop: DesktopVisibility) async throws -> ScreenReading? {
         let config = SCStreamConfiguration()
         let scale = min(1, longEdge / Double(max(display.width, display.height)))
         config.width = max(1, Int((Double(display.width) * scale).rounded()))
@@ -125,7 +126,9 @@ actor ScreenCapture {
         let rect = geometry.rect
         let normalized = CGRect(x: rect.minX / width, y: rect.minY / height,
                                 width: rect.width / width, height: rect.height / height)
+        let onScreen = CaptureGeometry.project(normalized, into: CGDisplayBounds(display.displayID))
+        guard let window = desktop.visibleWindow(containing: onScreen) else { return nil }
         return ScreenReading(region: ScreenRegion(displayID: display.displayID, normalized: normalized),
-                             board: vision.recognize(in: raster, geometry: geometry))
+                             board: vision.recognize(in: raster, geometry: geometry), window: window)
     }
 }
