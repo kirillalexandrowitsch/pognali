@@ -24,17 +24,28 @@ struct PieceProfile {
         PieceProfile("K", "1346cb9b889003798dd8973005507cc75dd51aa2")
     ]
 
+    private static let whiteProfiles = profiles.filter { $0.piece.side == .white }
+    private static let blackProfiles = profiles.filter { $0.piece.side == .black }
+
     static func classify(_ features: PieceFeatures) -> (piece: Piece?, uncertain: Bool) {
         if features.coverage < 0.075 { return (nil, false) }
-        let side: Side = features.whiteFraction > 0.24 ? .white : .black
-        let candidates = profiles.filter { $0.piece.side == side }.map { profile in
+        let profiles = features.whiteFraction > 0.24 ? whiteProfiles : blackProfiles
+        var best: Piece?
+        var bestDistance = Double.infinity
+        var runnerUp = Double.infinity
+        for profile in profiles {
             let distance = zip(profile.projections, features.projections).reduce(0.0) {
                 $0 + abs($1.0 - $1.1)
             } / Double(features.projections.count)
-            return (profile.piece, distance)
-        }.sorted { $0.1 < $1.1 }
-        guard let best = candidates.first, best.1 <= 0.16,
-              candidates.count < 2 || candidates[1].1 - best.1 >= 0.007 else { return (nil, true) }
-        return (best.0, false)
+            if distance < bestDistance {
+                runnerUp = bestDistance
+                bestDistance = distance
+                best = profile.piece
+            } else {
+                runnerUp = min(runnerUp, distance)
+            }
+        }
+        guard bestDistance <= 0.16, runnerUp - bestDistance >= 0.007 else { return (nil, true) }
+        return (best, false)
     }
 }

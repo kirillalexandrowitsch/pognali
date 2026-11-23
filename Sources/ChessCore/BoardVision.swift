@@ -10,6 +10,7 @@ public struct Raster: Sendable {
         width = image.width
         height = image.height
         let width = image.width, height = image.height
+        guard Self.supportsImage(width: width, height: height) else { return nil }
         guard let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
         var buffer = [UInt8](repeating: 0, count: width * height * 4)
         let drawn = buffer.withUnsafeMutableBytes { bytes in
@@ -22,6 +23,10 @@ public struct Raster: Sendable {
         }
         guard drawn else { return nil }
         pixels = buffer
+    }
+
+    public static func supportsImage(width: Int, height: Int) -> Bool {
+        (1...8192).contains(width) && (1...8192).contains(height) && width * height <= 32 * 1024 * 1024
     }
 
     public func hasSamePixels(as previous: Raster, in area: CGRect) -> Bool {
@@ -169,8 +174,8 @@ public struct BoardGeometry: Equatable, Sendable {
 
 public struct ObservedBoard: Sendable {
     public let geometry: BoardGeometry
-    private let cells: [Piece?]
-    private let highlighted: [Int]
+    fileprivate let cells: [Piece?]
+    fileprivate let highlighted: [Int]
     public let labeledBottom: Side?
 
     public init(geometry: BoardGeometry, cells: [Piece?], highlighted: [Int] = [], labeledBottom: Side? = nil) {
@@ -303,37 +308,50 @@ public struct BoardVision: Sendable {
         return CGRect(x: left, y: top, width: right - left, height: bottom - top)
     }
 
-    public func recognize(in raster: Raster, geometry: BoardGeometry) -> ObservedBoard? {
+    public func recognize(in raster: Raster, geometry: BoardGeometry, origin: CGPoint = .zero,
+                          reusing previous: (raster: Raster, board: ObservedBoard)? = nil) -> ObservedBoard? {
+        let reportedGeometry = BoardGeometry(rect: geometry.rect.offsetBy(dx: origin.x, dy: origin.y))
+        let previous = previous.flatMap { $0.board.geometry == reportedGeometry ? $0 : nil }
         var cells = [Piece?]()
+        cells.reserveCapacity(64)
         var highlighted = [Int]()
-        var uncertain = 0
+        var changedCorner = false
         for row in 0..<8 {
             for column in 0..<8 {
                 let cell = geometry.cell(column: column, row: row)
-                let features = raster.pieceFeatures(in: cell)
-                let result = PieceProfile.classify(features)
-                cells.append(result.piece)
-                if result.uncertain { uncertain += 1 }
-                if raster.isHighlighted(cell, expected: (row + column).isMultiple(of: 2) ? 1 : 2) {
-                    highlighted.append(row * 8 + column)
+                let index = row * 8 + column
+                if let previous, raster.hasSamePixels(as: previous.raster, in: cell) {
+                    cells.append(previous.board.cells[index])
+                    if previous.board.highlighted.contains(index) { highlighted.append(index) }
+                } else {
+                    if column == 0 && (row == 0 || row == 7) { changedCorner = true }
+                    let result = PieceProfile.classify(raster.pieceFeatures(in: cell))
+                    guard !result.uncertain else { return nil }
+                    cells.append(result.piece)
+                    if raster.isHighlighted(cell, expected: (row + column).isMultiple(of: 2) ? 1 : 2) {
+                        highlighted.append(index)
+                    }
                 }
             }
         }
-        guard uncertain == 0 else { return nil }
         for side in [Side.white, .black] {
             let pieces = cells.compactMap { $0 }.filter { $0.side == side }
             guard pieces.count <= 16, pieces.filter({ $0.kind == .king }).count == 1,
                   pieces.filter({ $0.kind == .pawn }).count <= 8 else { return nil }
         }
-        let top = raster.cornerRank(in: geometry.cell(column: 0, row: 0), foreground: 2)
-        let bottom = raster.cornerRank(in: geometry.cell(column: 0, row: 7), foreground: 1)
         let labeledBottom: Side?
-        switch (top, bottom) {
-        case (8, 1), (8, nil), (nil, 1): labeledBottom = .white
-        case (1, 8), (1, nil), (nil, 8): labeledBottom = .black
-        default: labeledBottom = nil
+        if let previous, !changedCorner {
+            labeledBottom = previous.board.labeledBottom
+        } else {
+            let top = raster.cornerRank(in: geometry.cell(column: 0, row: 0), foreground: 2)
+            let bottom = raster.cornerRank(in: geometry.cell(column: 0, row: 7), foreground: 1)
+            switch (top, bottom) {
+            case (8, 1), (8, nil), (nil, 1): labeledBottom = .white
+            case (1, 8), (1, nil), (nil, 8): labeledBottom = .black
+            default: labeledBottom = nil
+            }
         }
-        return ObservedBoard(geometry: geometry, cells: cells, highlighted: highlighted, labeledBottom: labeledBottom)
+        return ObservedBoard(geometry: reportedGeometry, cells: cells, highlighted: highlighted, labeledBottom: labeledBottom)
     }
 
     private struct AxisSpan {

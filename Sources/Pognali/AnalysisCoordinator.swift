@@ -1,6 +1,7 @@
 import AppKit
 import ChessCore
 import Combine
+import OSLog
 
 @MainActor
 final class AnalysisCoordinator {
@@ -9,6 +10,7 @@ final class AnalysisCoordinator {
         let position: Position
         let window: DesktopWindow.Identity
         let streamID: UUID?
+        let continuityID: UUID?
     }
 
     private let model: PanelModel
@@ -26,7 +28,9 @@ final class AnalysisCoordinator {
     private var current: Position?
     private var confirmation = BoardConfirmation()
     private var streamID: UUID?
+    private var continuityID: UUID?
     private var checkedImageID: UUID?
+    private var captureHadAccess = false
     private var requestedPermission = false
     private var activeSearch: ActiveSearch?
     private var bestMove: Move?
@@ -37,6 +41,7 @@ final class AnalysisCoordinator {
     private var scanUpdates: AsyncStream<Void>.Continuation?
     private var subscriptions = Set<AnyCancellable>()
     private var captureGeneration = 0
+    private var hintInterval: OSSignpostIntervalState?
 
     init(model: PanelModel, panel: PanelController) {
         self.model = model
@@ -49,6 +54,15 @@ final class AnalysisCoordinator {
             DispatchQueue.main.async { self?.analysisToggled(enabled) }
         }.store(in: &subscriptions)
         NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.activeSpaceDidChangeNotification)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.desktopChanged() }
+            .store(in: &subscriptions)
+        NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification)
+            .merge(with: NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.willSleepNotification))
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.desktopChanged() }
+            .store(in: &subscriptions)
+        NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.desktopChanged() }
             .store(in: &subscriptions)
@@ -96,7 +110,8 @@ final class AnalysisCoordinator {
         selection?.close()
         selection = nil
         sharedWindow.close()
-        overlay.hide()
+        clearReading()
+        Task { await capture.reset() }
         engine.close()
     }
 
@@ -150,8 +165,13 @@ final class AnalysisCoordinator {
             }
         } else if !CGPreflightScreenCaptureAccess() {
             showPermissionNeeded()
+            if captureHadAccess {
+                captureHadAccess = false
+                await capture.reset()
+            }
             return 1_000_000_000
         }
+        captureHadAccess = true
         if model.permissionNeeded { model.permissionNeeded = false }
         if !model.manualSelectionAvailable { model.manualSelectionAvailable = true }
         if let manualRegion, NSScreen.forDisplay(manualRegion.displayID) == nil {
@@ -159,7 +179,8 @@ final class AnalysisCoordinator {
         }
 
         let desktop = DesktopVisibility.current()
-        if let sharedFrame, sharedFrame.imageID == checkedImageID, !confirmation.awaitingSecondSample,
+        if let sharedFrame, sharedFrame.imageID == checkedImageID, sharedFrame.continuityID == continuityID,
+           !confirmation.awaitingSecondSample,
            let sourceWindow, let region {
             let board = CaptureGeometry.project(region.normalized, into: CGDisplayBounds(region.displayID))
             if desktop.visibleWindow(containing: board, matching: sourceWindow.id) == sourceWindow {
@@ -179,10 +200,27 @@ final class AnalysisCoordinator {
             guard !Task.isCancelled else { return 0 }
             guard selection == nil, regionAtStart == manualRegion,
                   generation == captureGeneration, !sharedWindow.isPreparing,
-                  (sharedFrame != nil) == sharedWindow.hasSource,
-                  sharedFrame?.imageID == sharedWindow.frame?.imageID else { return 160_000_000 }
+                  (sharedFrame != nil) == sharedWindow.hasSource else { return 160_000_000 }
+            if let sharedFrame {
+                guard let latest = sharedWindow.frame, latest.streamID == sharedFrame.streamID,
+                      latest.continuityID == sharedFrame.continuityID, latest.geometry == sharedFrame.geometry else {
+                    clearReading()
+                    Diagnostics.capture.debug("Discarded result across a capture change")
+                    return 160_000_000
+                }
+                if latest.imageID != sharedFrame.imageID, let reading {
+                    let board = CaptureGeometry.project(reading.region.normalized,
+                                                        into: CGDisplayBounds(reading.region.displayID))
+                    guard DesktopVisibility.current().visibleWindow(containing: board, matching: reading.window.id)
+                            == reading.window else {
+                        clearReading()
+                        return 160_000_000
+                    }
+                }
+                sharedWindow.trackBoard(reading?.windowBoardArea, in: sharedFrame)
+            }
             checkedImageID = sharedFrame?.imageID
-            accept(reading, streamID: sharedFrame?.streamID)
+            accept(reading, streamID: sharedFrame?.streamID, continuityID: sharedFrame?.continuityID)
         } catch {
             if !Task.isCancelled, selection == nil, generation == captureGeneration {
                 clearReading()
@@ -211,17 +249,18 @@ final class AnalysisCoordinator {
         }
     }
 
-    private func accept(_ reading: ScreenReading?, streamID: UUID?) {
+    private func accept(_ reading: ScreenReading?, streamID: UUID?, continuityID: UUID?) {
         guard let reading, reading.sample.isFresh, isForeground(reading.window),
               let screen = NSScreen.forDisplay(reading.region.displayID) else {
             clearReading()
             status("Найти доску", "", available: false)
             return
         }
-        if sourceWindow?.identity != reading.window.identity || self.streamID != streamID {
+        if sourceWindow?.identity != reading.window.identity || self.streamID != streamID ||
+            self.continuityID != continuityID {
             clearReading()
         }
-        boardSession.useWindow(reading.window.identity)
+        boardSession.useWindow(reading.window.identity, streamID: streamID)
 
         if region?.displayID != reading.region.displayID {
             if panel.panel.screen?.displayID != reading.region.displayID ||
@@ -231,6 +270,7 @@ final class AnalysisCoordinator {
         }
         sourceWindow = reading.window
         self.streamID = streamID
+        self.continuityID = continuityID
         region = reading.region
         lastObserved = reading.board
         guard let observed = reading.board else {
@@ -302,7 +342,9 @@ final class AnalysisCoordinator {
         }
         status("Анализируем…", "Stockfish подбирает ход", available: true)
         let id = UUID()
-        activeSearch = ActiveSearch(id: id, position: current, window: sourceWindow.identity, streamID: streamID)
+        activeSearch = ActiveSearch(id: id, position: current, window: sourceWindow.identity,
+                                    streamID: streamID, continuityID: continuityID)
+        hintInterval = Diagnostics.performance.beginInterval("First hint")
         engine.analyze(SearchRequest(id: id, base: base, moves: tracker.moves))
     }
 
@@ -330,9 +372,11 @@ final class AnalysisCoordinator {
     }
 
     private func searchPosition(_ id: UUID) -> Position? {
+        let latest = sharedWindow.frame
         guard let search = activeSearch, search.id == id, search.position == current,
               search.window == sourceWindow?.identity,
-              search.streamID == streamID, search.streamID == sharedWindow.frame?.streamID,
+              search.streamID == streamID, search.streamID == latest?.streamID,
+              search.continuityID == continuityID, search.continuityID == latest?.continuityID,
               search.streamID != nil || !sharedWindow.hasSource else { return nil }
         return search.position
     }
@@ -347,6 +391,7 @@ final class AnalysisCoordinator {
                 desktopChanged()
                 return
             }
+            endHintInterval()
         }
         status(current.turn == .white ? "Ход белых" : "Ход чёрных", "", available: true)
         let hint = DisplayedHint(move: move.display, evaluation: evaluation, continuation: continuation)
@@ -356,12 +401,20 @@ final class AnalysisCoordinator {
     }
 
     private func invalidateAnalysis() {
+        endHintInterval()
         activeSearch = nil
         bestMove = nil
         bestDepth = 0
         if model.hint != nil { model.hint = nil }
         overlay.hide()
         engine.analyze(nil)
+    }
+
+    private func endHintInterval() {
+        if let hintInterval {
+            Diagnostics.performance.endInterval("First hint", hintInterval)
+            self.hintInterval = nil
+        }
     }
 
     private func engineFailed(_ message: String) {
@@ -378,6 +431,7 @@ final class AnalysisCoordinator {
         if model.fenImportAvailable { model.fenImportAvailable = false }
         confirmation = BoardConfirmation()
         streamID = nil
+        continuityID = nil
         current = nil
         invalidateAnalysis()
     }

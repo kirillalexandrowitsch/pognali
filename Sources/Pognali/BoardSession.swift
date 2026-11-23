@@ -1,13 +1,16 @@
 import ChessCore
+import Foundation
 
 struct BoardSession {
     private var window: DesktopWindow.Identity?
+    private var streamID: UUID?
     private(set) var tracker = PositionTracker()
     private(set) var bottom: Side?
 
-    mutating func useWindow(_ window: DesktopWindow.Identity) {
-        guard self.window != window else { return }
+    mutating func useWindow(_ window: DesktopWindow.Identity, streamID: UUID? = nil) {
+        guard self.window != window || self.streamID != streamID else { return }
         self.window = window
+        self.streamID = streamID
         tracker.reset()
         bottom = nil
     }
