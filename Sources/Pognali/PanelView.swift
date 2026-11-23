@@ -3,11 +3,13 @@ import AppKit
 @MainActor
 final class PanelView: NSView {
     static let width: CGFloat = 350
+    private static let toolbarHeight: CGFloat = 48
+    private static let dividerHeight: CGFloat = 1
 
     private let model: PanelModel
     private let stack = NSStackView()
     private let analysisSwitch = PanelSwitch()
-    private let menuButton = PanelButton()
+    private let menuButton = PanelDisclosureButton()
     private let showEvaluation = PanelSwitch()
     private let transparency = PanelSlider()
     private let stateIcon = NSImageView()
@@ -40,14 +42,14 @@ final class PanelView: NSView {
     required init?(coder: NSCoder) { nil }
 
     var contentHeight: CGFloat { stack.fittingSize.height }
+    var collapsedHeight: CGFloat { Self.toolbarHeight + Self.dividerHeight + (resultHeight?.constant ?? 66) }
 
-    func update() {
+    func update(keepMenuVisible: Bool = false, animateDisclosure: Bool = false) {
         let hint = model.hint
         analysisSwitch.state = model.analysisEnabled ? .on : .off
-        menuButton.state = model.menuOpen ? .on : .off
-        menuButton.setAccessibilityHelp(model.menuOpen ? "Collapse menu" : "Expand menu")
-        menuDivider.isHidden = !model.menuOpen
-        settings.isHidden = !model.menuOpen
+        menuButton.setExpanded(model.menuOpen, animated: animateDisclosure)
+        menuDivider.isHidden = !(model.menuOpen || keepMenuVisible)
+        settings.isHidden = menuDivider.isHidden
         showEvaluation.state = model.showEvaluation ? .on : .off
         transparency.doubleValue = model.transparency
 
@@ -92,10 +94,6 @@ final class PanelView: NSView {
         analysisSwitch.setAccessibilityLabel("Auto analysis")
         action(analysisSwitch, #selector(toggleAnalysis))
         menuButton.identifier = NSUserInterfaceItemIdentifier("more")
-        menuButton.image = NSImage(systemSymbolName: "ellipsis", accessibilityDescription: nil)
-        menuButton.contentTintColor = .black
-        menuButton.isBordered = false
-        menuButton.setButtonType(.pushOnPushOff)
         menuButton.setAccessibilityLabel("Settings")
         action(menuButton, #selector(toggleMenu))
         menuButton.widthAnchor.constraint(equalToConstant: 30).isActive = true
@@ -103,7 +101,7 @@ final class PanelView: NSView {
 
         let toolbar = row([label("♘", size: 23, weight: .medium),
                            label("Auto analysis", size: 15, weight: .semibold),
-                           spacer(), analysisSwitch, menuButton], height: 48)
+                           spacer(), analysisSwitch, menuButton], height: Self.toolbarHeight)
         addRow(toolbar, to: stack)
         addRow(separator(), to: stack)
 
@@ -238,7 +236,7 @@ final class PanelView: NSView {
 
     private func configureSeparator(_ box: NSBox) {
         box.boxType = .separator
-        box.heightAnchor.constraint(equalToConstant: 1).isActive = true
+        box.heightAnchor.constraint(equalToConstant: Self.dividerHeight).isActive = true
     }
 
     private func configureButton(_ button: PanelActionButton, title: String, symbol: String? = nil,
