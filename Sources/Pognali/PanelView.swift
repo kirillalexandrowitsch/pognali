@@ -9,6 +9,7 @@ final class PanelView: NSView {
     private let model: PanelModel
     private let stack = NSStackView()
     private let analysisSwitch = PanelSwitch()
+    private let levelButton = PanelLevelButton()
     private let menuButton = PanelDisclosureButton()
     private let showEvaluation = PanelSwitch()
     private let transparency = PanelSlider()
@@ -25,6 +26,8 @@ final class PanelView: NSView {
     private let automatic = PanelActionButton()
     private let settings = NSStackView()
     private let menuDivider = NSBox()
+    private let levelPicker = NSStackView()
+    private let levelOptions = PlayLevel.all.map(PanelLevelOption.init(level:))
     private var line: NSView?
     private var advanced: NSView?
     private var resultHeight: NSLayoutConstraint?
@@ -41,7 +44,7 @@ final class PanelView: NSView {
     required init?(coder: NSCoder) { nil }
 
     private struct Layout: Equatable {
-        let menuVisible: Bool
+        let disclosure: PanelModel.Disclosure?
         let hasHint: Bool
         let detail: String
         let continuation: String
@@ -65,12 +68,12 @@ final class PanelView: NSView {
     }
     var collapsedHeight: CGFloat { Self.toolbarHeight + Self.dividerHeight + (resultHeight?.constant ?? 66) }
 
-    func update(keepMenuVisible: Bool = false, animateDisclosure: Bool = false) {
+    func update(keepDisclosureVisible: PanelModel.Disclosure? = nil, animateDisclosure: Bool = false) {
         let hint = model.hint
-        let menuVisible = model.menuOpen || keepMenuVisible
-        let layout = Layout(menuVisible: menuVisible, hasHint: hint != nil,
+        let disclosure = model.disclosure ?? keepDisclosureVisible
+        let layout = Layout(disclosure: disclosure, hasHint: hint != nil,
                             detail: hint == nil ? model.statusDetail : "",
-                            continuation: menuVisible ? hint?.continuation ?? "" : "",
+                            continuation: disclosure == .settings ? hint?.continuation ?? "" : "",
                             displaysEvaluation: hint?.evaluation != nil && model.showEvaluation,
                             permissionNeeded: model.permissionNeeded, manualAvailable: model.manualSelectionAvailable,
                             automaticAvailable: model.manualSelectionAvailable && model.usingManualSelection,
@@ -80,9 +83,17 @@ final class PanelView: NSView {
             lastLayout = layout
         }
         analysisSwitch.state = model.analysisEnabled ? .on : .off
-        menuButton.setExpanded(model.menuOpen, animated: animateDisclosure)
-        menuDivider.isHidden = !layout.menuVisible
-        settings.isHidden = menuDivider.isHidden
+        levelButton.update(level: model.playLevel, expanded: model.disclosure == .levels)
+        menuButton.setExpanded(model.disclosure == .settings, animated: animateDisclosure)
+        menuDivider.isHidden = disclosure == nil
+        settings.isHidden = disclosure != .settings
+        levelPicker.isHidden = disclosure != .levels
+        if disclosure == .levels {
+            for option in levelOptions {
+                let state: NSControl.StateValue = option.level == model.playLevel ? .on : .off
+                if option.state != state { option.state = state; option.needsDisplay = true }
+            }
+        }
         showEvaluation.state = model.showEvaluation ? .on : .off
         transparency.doubleValue = model.transparency
 
@@ -119,6 +130,8 @@ final class PanelView: NSView {
         analysisSwitch.identifier = NSUserInterfaceItemIdentifier("autoAnalysis")
         analysisSwitch.setAccessibilityLabel("Автоанализ")
         action(analysisSwitch, #selector(toggleAnalysis))
+        levelButton.identifier = NSUserInterfaceItemIdentifier("playLevel")
+        action(levelButton, #selector(toggleLevels))
         menuButton.identifier = NSUserInterfaceItemIdentifier("more")
         menuButton.setAccessibilityLabel("Настройки")
         action(menuButton, #selector(toggleMenu))
@@ -126,8 +139,8 @@ final class PanelView: NSView {
         menuButton.heightAnchor.constraint(equalToConstant: 28).isActive = true
 
         let toolbar = row([label("♘", size: 23, weight: .medium),
-                           label("Автоанализ", size: 15, weight: .semibold),
-                           spacer(), analysisSwitch, menuButton], height: Self.toolbarHeight)
+                           label("Автоанализ", size: 14, weight: .semibold),
+                           analysisSwitch, spacer(), levelButton, menuButton], height: Self.toolbarHeight)
         addRow(toolbar, to: stack)
         addRow(separator(), to: stack)
 
@@ -161,6 +174,7 @@ final class PanelView: NSView {
 
         configureSeparator(menuDivider)
         addRow(menuDivider, to: stack)
+        configureLevelPicker()
         addRow(settings, to: stack)
 
         continuation.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
@@ -196,6 +210,35 @@ final class PanelView: NSView {
         }
         self.advanced = advanced
         addRow(advanced, to: settings, inset: 30)
+    }
+
+    private func configureLevelPicker() {
+        prepareStack(levelPicker, vertical: true)
+        levelPicker.spacing = 9
+        levelPicker.edgeInsets = NSEdgeInsets(top: 12, left: 15, bottom: 14, right: 15)
+        let width = Self.width - 30
+        let note = label("Ориентир по Elo", size: 12)
+        note.textColor = .secondaryLabelColor
+        addRow(row([label("Уровень игры", size: 14, weight: .semibold), spacer(), note], inset: 0),
+               to: levelPicker, inset: 30)
+
+        let columns = 3
+        let rows = stride(from: 0, to: levelOptions.count, by: columns).map { start in
+            Array(levelOptions[start..<start + columns]) as [NSView]
+        }
+        let grid = NSGridView(views: rows)
+        grid.rowSpacing = 5
+        grid.columnSpacing = 5
+        grid.xPlacement = .fill
+        grid.yPlacement = .fill
+        for column in 0..<grid.numberOfColumns {
+            grid.column(at: column).width = (width - 2 * grid.columnSpacing) / CGFloat(columns)
+        }
+        for row in 0..<grid.numberOfRows { grid.row(at: row).height = 33 }
+        grid.setAccessibilityLabel("Диапазоны Elo")
+        addRow(grid, to: levelPicker, inset: 30)
+        for option in levelOptions { action(option, #selector(selectLevel(_:))) }
+        addRow(levelPicker, to: stack)
     }
 
     private func pinStack() {
@@ -277,7 +320,13 @@ final class PanelView: NSView {
     }
 
     @objc private func toggleAnalysis() { model.analysisEnabled = analysisSwitch.state == .on }
-    @objc private func toggleMenu() { model.menuOpen.toggle() }
+    @objc private func toggleMenu() { model.toggleDisclosure(.settings) }
+    @objc private func toggleLevels() { model.toggleDisclosure(.levels) }
+    @objc private func selectLevel(_ option: PanelLevelOption) {
+        if model.playLevel != option.level { model.playLevel = option.level }
+        model.disclosure = nil
+        if window?.firstResponder === option { window?.makeFirstResponder(levelButton) }
+    }
     @objc private func toggleEvaluation() { model.showEvaluation = showEvaluation.state == .on }
     @objc private func changeTransparency() { model.transparency = transparency.doubleValue }
     @objc private func allowCapture() { model.requestPermission() }

@@ -8,6 +8,7 @@ final class AnalysisCoordinator {
     private struct ActiveSearch {
         let id: UUID
         let position: Position
+        let level: PlayLevel
         let window: DesktopWindow.Identity
         let streamID: UUID?
         let continuityID: UUID?
@@ -57,6 +58,9 @@ final class AnalysisCoordinator {
         model.$analysisEnabled.dropFirst().sink { [weak self] enabled in
             DispatchQueue.main.async { self?.analysisToggled(enabled) }
         }.store(in: &subscriptions)
+        model.$playLevel.removeDuplicates().dropFirst().sink { [weak self] level in
+            DispatchQueue.main.async { self?.levelChanged(level) }
+        }.store(in: &subscriptions)
         NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.activeSpaceDidChangeNotification)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.desktopChanged() }
@@ -80,7 +84,7 @@ final class AnalysisCoordinator {
             }
             .store(in: &subscriptions)
         engine.onLine = { [weak self] id, result in self?.received(id, result) }
-        engine.onBestMove = { [weak self] id, move in self?.finished(id, move) }
+        engine.onBestMove = { [weak self] id, move, result in self?.finished(id, move, result) }
         engine.onError = { [weak self] message in self?.engineFailed(message) }
         sharedWindow.onUpdate = { [weak self] in self?.sharedCaptureUpdated() }
     }
@@ -121,7 +125,7 @@ final class AnalysisCoordinator {
 
     private func requestPermission() {
         if #available(macOS 15.2, *) {
-            model.menuOpen = false
+            model.disclosure = nil
             captureGeneration &+= 1
             clearReading()
             sharedWindow.chooseWindow()
@@ -327,7 +331,8 @@ final class AnalysisCoordinator {
         if changed {
             invalidateAnalysis()
             refresh()
-        } else if model.analysisEnabled, let bestMove, let bottom = boardSession.bottom, let region {
+        } else if model.analysisEnabled, activeSearch?.level == model.playLevel,
+                  let bestMove, let bottom = boardSession.bottom, let region {
             overlay.show(bestMove, bottom: bottom, region: region)
         }
     }
@@ -349,18 +354,32 @@ final class AnalysisCoordinator {
         }
         status("Анализируем…", "Stockfish подбирает ход", available: true)
         let id = UUID()
+        let level = model.playLevel
         let observedAt = candidateObservedAt.flatMap { $0.duration(to: .now) < .seconds(2) ? $0 : nil } ?? .now
-        activeSearch = ActiveSearch(id: id, position: current, window: sourceWindow.identity,
+        activeSearch = ActiveSearch(id: id, position: current, level: level, window: sourceWindow.identity,
                                     streamID: streamID, continuityID: continuityID,
                                     observedAt: observedAt)
         candidateObservedAt = nil
         hintInterval = Diagnostics.performance.beginInterval("First hint")
-        engine.analyze(SearchRequest(id: id, base: base, moves: tracker.moves))
+        let restrictedMove: Move?
+        if let chance = level.mistakeChance, Double.random(in: 0..<1) < chance {
+            restrictedMove = current.legalMoves().randomElement()
+        } else {
+            restrictedMove = nil
+        }
+        engine.analyze(SearchRequest(id: id, base: base, moves: tracker.moves, level: level,
+                                     restrictedMove: restrictedMove))
     }
 
     private func analysisToggled(_ enabled: Bool) {
         guard enabled == model.analysisEnabled else { return }
         if enabled { engineError = nil }
+        invalidateAnalysis()
+        refresh()
+    }
+
+    private func levelChanged(_ level: PlayLevel) {
+        guard model.analysisEnabled, model.playLevel == level, activeSearch?.level != level else { return }
         invalidateAnalysis()
         refresh()
     }
@@ -374,11 +393,11 @@ final class AnalysisCoordinator {
                 continuation: continuation(result.line, from: current))
     }
 
-    private func finished(_ id: UUID, _ move: Move?) {
+    private func finished(_ id: UUID, _ move: Move?, _ result: EngineOutput?) {
         guard let current = searchPosition(id),
               let move, current.playing(move) != nil, bestMove != move else { return }
-        present(move, evaluation: nil,
-                continuation: continuation([move], from: current))
+        present(move, evaluation: result?.score?.display(for: current.turn),
+                continuation: continuation(result?.line ?? [move], from: current))
     }
 
     private func continuation(_ line: [Move], from position: Position) -> String {
@@ -394,6 +413,7 @@ final class AnalysisCoordinator {
     private func searchPosition(_ id: UUID) -> Position? {
         let latest = sharedWindow.frame
         guard let search = activeSearch, search.id == id, search.position == current,
+              search.level == model.playLevel,
               search.window == sourceWindow?.identity,
               search.streamID == streamID, search.streamID == latest?.streamID,
               search.continuityID == continuityID, search.continuityID == latest?.continuityID,
@@ -481,7 +501,7 @@ final class AnalysisCoordinator {
                   self.scanUpdates?.yield(())
                   self.panel.panel.orderFrontRegardless()
               }) else { return }
-        model.menuOpen = false
+        model.disclosure = nil
         invalidateAnalysis()
         current = nil
         selection = picker
@@ -492,7 +512,7 @@ final class AnalysisCoordinator {
         manualRegion = region
         captureGeneration &+= 1
         model.usingManualSelection = region != nil
-        model.menuOpen = false
+        model.disclosure = nil
         clearReading()
         scanUpdates?.yield(())
     }
@@ -516,7 +536,7 @@ final class AnalysisCoordinator {
             return
         }
         boardSession.importPosition(position, bottom: matched)
-        model.menuOpen = false
+        model.disclosure = nil
         show(position)
     }
 

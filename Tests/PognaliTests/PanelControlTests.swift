@@ -37,14 +37,55 @@ final class PanelControlTests: XCTestCase {
         XCTAssertTrue(content.hitTest(hitPoint) === more, "The whole menu button is clickable")
 
         more.performClick(nil)
-        XCTAssertTrue(model.menuOpen)
+        XCTAssertEqual(model.disclosure, .settings)
         await afterQueuedRedraw()
         XCTAssertGreaterThan(panel.frame.height, collapsedHeight + 50)
 
         more.performClick(nil)
-        XCTAssertFalse(model.menuOpen)
+        XCTAssertNil(model.disclosure)
         await afterQueuedRedraw()
         XCTAssertEqual(panel.frame.height, collapsedHeight, accuracy: 1)
+    }
+
+    @MainActor
+    func testLevelPickerShowsEveryRangeAndRestoresSelection() async throws {
+        _ = NSApplication.shared
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let model = PanelModel(defaults: defaults)
+        let controller = PanelController(model: model)
+        let panel = controller.panel
+        let content = try XCTUnwrap(panel.contentView as? PanelView)
+        let trigger = try XCTUnwrap(button("playLevel", in: content))
+        let collapsedHeight = panel.frame.height
+        XCTAssertEqual(trigger.title, "2900+")
+        XCTAssertTrue(trigger.acceptsFirstMouse(for: nil))
+
+        trigger.performClick(nil)
+        await afterQueuedRedraw()
+        XCTAssertEqual(model.disclosure, .levels)
+        XCTAssertGreaterThan(panel.frame.height, collapsedHeight + 350)
+        let choices = try (0..<30).map { try XCTUnwrap(button("level-\($0)", in: content)) }
+        XCTAssertEqual(choices.map(\.title), (0..<29).map { "\($0 * 100)–\(($0 + 1) * 100)" } + ["2900+"])
+        XCTAssertEqual(choices.last?.state, .on)
+        XCTAssertTrue(choices.allSatisfy { !$0.isHiddenOrHasHiddenAncestor && $0.bounds.height >= 33 })
+
+        choices[9].performClick(nil)
+        await afterQueuedRedraw()
+        XCTAssertNil(model.disclosure)
+        XCTAssertFalse(model.analysisEnabled)
+        XCTAssertEqual(trigger.title, "900–1000")
+        XCTAssertEqual(PanelModel(defaults: defaults).playLevel, model.playLevel)
+        XCTAssertEqual(panel.frame.height, collapsedHeight, accuracy: 1)
+
+        trigger.performClick(nil)
+        await afterQueuedRedraw()
+        XCTAssertEqual(choices[9].state, .on)
+        XCTAssertEqual(choices.last?.state, .off)
+        panel.cancelOperation(nil)
+        await afterQueuedRedraw()
+        XCTAssertNil(model.disclosure)
     }
 
     @MainActor
