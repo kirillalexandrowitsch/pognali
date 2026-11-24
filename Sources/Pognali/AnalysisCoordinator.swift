@@ -61,6 +61,10 @@ final class AnalysisCoordinator {
         model.$playLevel.removeDuplicates().dropFirst().sink { [weak self] level in
             DispatchQueue.main.async { self?.levelChanged(level) }
         }.store(in: &subscriptions)
+        model.$hintStyle.removeDuplicates().dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.showCurrentOverlay() }
+            .store(in: &subscriptions)
         NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.activeSpaceDidChangeNotification)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.desktopChanged() }
@@ -331,10 +335,15 @@ final class AnalysisCoordinator {
         if changed {
             invalidateAnalysis()
             refresh()
-        } else if model.analysisEnabled, activeSearch?.level == model.playLevel,
-                  let bestMove, let bottom = boardSession.bottom, let region {
-            overlay.show(bestMove, bottom: bottom, region: region)
+        } else {
+            showCurrentOverlay()
         }
+    }
+
+    private func showCurrentOverlay() {
+        guard model.analysisEnabled, activeSearch?.level == model.playLevel,
+              let bestMove, let bottom = boardSession.bottom, let region else { return }
+        overlay.show(bestMove, bottom: bottom, region: region, style: model.hintStyle)
     }
 
     private func refresh() {
@@ -415,7 +424,7 @@ final class AnalysisCoordinator {
     }
 
     private func present(_ move: Move, evaluation: String?, continuation: String) {
-        guard model.analysisEnabled, let current, let bottom = boardSession.bottom, let region, let sourceWindow,
+        guard model.analysisEnabled, let current, boardSession.bottom != nil, let region, let sourceWindow,
               isForeground(sourceWindow) else { return }
         if bestMove == nil {
             let board = CaptureGeometry.project(region.normalized, into: CGDisplayBounds(region.displayID))
@@ -430,7 +439,7 @@ final class AnalysisCoordinator {
         let hint = DisplayedHint(move: move.display, evaluation: evaluation, continuation: continuation)
         if model.hint != hint { model.hint = hint }
         bestMove = move
-        overlay.show(move, bottom: bottom, region: region)
+        showCurrentOverlay()
     }
 
     private func invalidateAnalysis() {

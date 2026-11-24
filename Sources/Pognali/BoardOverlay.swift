@@ -27,34 +27,47 @@ final class BoardOverlay {
         let region: ScreenRegion
         let screenFrame: NSRect
         let scale: CGFloat
+        let style: BoardHintStyle
     }
 
     private let origin = BoardSquarePanel(tint: 0.12)
     private let destination = BoardSquarePanel(tint: 0)
+    private let arrow = BoardArrowPanel()
     private var lastPresentation: Presentation?
 
-    func show(_ move: Move, bottom: Side, region: ScreenRegion) {
+    func show(_ move: Move, bottom: Side, region: ScreenRegion, style: BoardHintStyle) {
         guard let screen = NSScreen.forDisplay(region.displayID) else { hide(); return }
+        let scale = screen.backingScaleFactor
         let presentation = Presentation(move: move, bottom: bottom, region: region, screenFrame: screen.frame,
-                                        scale: screen.backingScaleFactor)
-        if lastPresentation == presentation, origin.isVisible, destination.isVisible,
-           origin.isOnActiveSpace, destination.isOnActiveSpace { return }
+                                        scale: scale, style: style)
+        let windows: [BoardHintPanel] = style == .squares ? [origin, destination] : [arrow]
+        if lastPresentation == presentation, windows.allSatisfy(\.isPresented) { return }
         let board = screen.convertRectToBacking(screen.rect(for: region))
-        let margin = screen.convertRectToBacking(NSRect(origin: .zero, size: region.coverageMargin)).size
+        let margin = style == .squares
+            ? screen.convertRectToBacking(NSRect(origin: .zero, size: region.coverageMargin)).size : .zero
         let frames = Self.frames(for: move, bottom: bottom, boardInBacking: board, marginInBacking: margin)
         let originRect = screen.convertRectFromBacking(frames.origin)
         let destinationRect = screen.convertRectFromBacking(frames.destination)
         guard min(originRect.width, originRect.height, destinationRect.width, destinationRect.height) >= 8
         else { hide(); return }
-        origin.show(in: originRect)
-        destination.show(in: destinationRect)
+        switch style {
+        case .squares:
+            arrow.hide()
+            origin.show(in: originRect)
+            destination.show(in: destinationRect)
+        case .arrows:
+            origin.hide()
+            destination.hide()
+            arrow.show(from: originRect, to: destinationRect, scale: scale)
+        }
         lastPresentation = presentation
     }
 
     func hide() {
         lastPresentation = nil
-        if origin.isVisible { origin.orderOut(nil) }
-        if destination.isVisible { destination.orderOut(nil) }
+        origin.hide()
+        destination.hide()
+        arrow.hide()
     }
 
     static func frames(for move: Move, bottom: Side, boardInBacking board: NSRect, marginInBacking margin: CGSize = .zero)
@@ -76,15 +89,14 @@ final class BoardOverlay {
     }
 }
 
-final class BoardSquarePanel: NSPanel {
-    private let outline = CALayer()
-
+class BoardHintPanel: NSPanel {
+    static let hintColor = NSColor.black
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
+    var isPresented: Bool { isVisible && isOnActiveSpace }
 
-    init(tint: CGFloat) {
-        let initialFrame = NSRect(x: 0, y: 0, width: 8, height: 8)
-        super.init(contentRect: initialFrame, styleMask: [.borderless, .nonactivatingPanel],
+    init(canvas: NSView) {
+        super.init(contentRect: canvas.frame, styleMask: [.borderless, .nonactivatingPanel],
                    backing: .buffered, defer: false)
         configureAsAssistantOverlay(level: .statusBar)
         isOpaque = false
@@ -93,20 +105,35 @@ final class BoardSquarePanel: NSPanel {
         ignoresMouseEvents = true
         isReleasedWhenClosed = false
         animationBehavior = .none
+        contentView = canvas
+    }
 
-        let canvas = NSView(frame: initialFrame)
+    func reveal() {
+        if !isPresented { orderFrontRegardless() }
+    }
+
+    func hide() {
+        if isVisible { orderOut(nil) }
+    }
+}
+
+final class BoardSquarePanel: BoardHintPanel {
+    private let outline = CALayer()
+
+    init(tint: CGFloat) {
+        let canvas = NSView(frame: NSRect(x: 0, y: 0, width: 8, height: 8))
         canvas.wantsLayer = true
         outline.frame = canvas.bounds
-        outline.backgroundColor = NSColor.black.withAlphaComponent(tint).cgColor
-        outline.borderColor = NSColor.black.cgColor
+        outline.backgroundColor = Self.hintColor.withAlphaComponent(tint).cgColor
+        outline.borderColor = Self.hintColor.cgColor
         outline.borderWidth = 3
         canvas.layer?.addSublayer(outline)
-        contentView = canvas
+        super.init(canvas: canvas)
     }
 
     func show(in rect: NSRect) {
         setOutlineFrame(rect)
-        if !isVisible || !isOnActiveSpace { orderFrontRegardless() }
+        reveal()
     }
 
     func setOutlineFrame(_ rect: NSRect) {

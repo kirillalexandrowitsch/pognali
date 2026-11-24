@@ -7,6 +7,10 @@ struct DisplayedHint: Equatable {
     let continuation: String
 }
 
+enum BoardHintStyle: String {
+    case squares, arrows
+}
+
 @MainActor
 final class PanelModel: ObservableObject {
     enum Disclosure { case settings, levels }
@@ -14,6 +18,7 @@ final class PanelModel: ObservableObject {
     private let defaults: UserDefaults
     // The old playLevel key stored Elo band indices.
     private static let playLevelKey = "stockfishSkillLevel"
+    private static let hintStyleKey = "boardHintStyle"
     @Published var statusTitle = "Найти доску"
     @Published var statusDetail = ""
     @Published var canAnalyze = false
@@ -22,6 +27,9 @@ final class PanelModel: ObservableObject {
     @Published var disclosure: Disclosure?
     @Published var playLevel: PlayLevel {
         didSet { defaults.set(playLevel.rawValue, forKey: Self.playLevelKey) }
+    }
+    @Published var hintStyle: BoardHintStyle {
+        didSet { defaults.set(hintStyle.rawValue, forKey: Self.hintStyleKey) }
     }
     @Published var showEvaluation = UserDefaults.standard.object(forKey: "showEvaluation") as? Bool ?? true {
         didSet { UserDefaults.standard.set(showEvaluation, forKey: "showEvaluation") }
@@ -43,6 +51,8 @@ final class PanelModel: ObservableObject {
         self.defaults = defaults
         playLevel = (defaults.object(forKey: Self.playLevelKey) as? Int)
             .flatMap(PlayLevel.init(rawValue:)) ?? .highest
+        hintStyle = defaults.string(forKey: Self.hintStyleKey)
+            .flatMap(BoardHintStyle.init(rawValue:)) ?? .squares
     }
 
     func toggleDisclosure(_ selection: Disclosure) {
