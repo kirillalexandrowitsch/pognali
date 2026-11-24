@@ -11,6 +11,7 @@ final class PanelView: NSView {
     private let analysisSwitch = PanelSwitch()
     private let levelButton = PanelLevelButton()
     private let menuButton = PanelDisclosureButton()
+    private let hintStyle = PanelHintStylePicker()
     private let showEvaluation = PanelSwitch()
     private let transparency = PanelSlider()
     private let stateIcon = NSImageView()
@@ -94,6 +95,7 @@ final class PanelView: NSView {
                 if option.state != state { option.state = state; option.needsDisplay = true }
             }
         }
+        hintStyle.selectedSegment = model.hintStyle == .squares ? 0 : 1
         showEvaluation.state = model.showEvaluation ? .on : .off
         transparency.doubleValue = model.transparency
 
@@ -185,6 +187,16 @@ final class PanelView: NSView {
                              continuationDivider], spacing: 6)
         self.line = line
         addRow(line, to: settings, inset: 30)
+
+        hintStyle.identifier = NSUserInterfaceItemIdentifier("boardHintStyle")
+        hintStyle.segmentCount = 2
+        hintStyle.setLabel("Squares", forSegment: 0)
+        hintStyle.setLabel("Arrows", forSegment: 1)
+        hintStyle.trackingMode = .selectOne
+        hintStyle.setAccessibilityLabel("Hint style")
+        action(hintStyle, #selector(changeHintStyle))
+        addRow(row([label("Hint style"), spacer(), hintStyle], height: 24, inset: 0),
+               to: settings, inset: 30)
 
         showEvaluation.setAccessibilityLabel("Show evaluation")
         action(showEvaluation, #selector(toggleEvaluation))
@@ -324,6 +336,7 @@ final class PanelView: NSView {
         model.disclosure = nil
         if window?.firstResponder === option { window?.makeFirstResponder(levelButton) }
     }
+    @objc private func changeHintStyle() { model.hintStyle = hintStyle.selectedSegment == 0 ? .squares : .arrows }
     @objc private func toggleEvaluation() { model.showEvaluation = showEvaluation.state == .on }
     @objc private func changeTransparency() { model.transparency = transparency.doubleValue }
     @objc private func allowCapture() { model.requestPermission() }
@@ -359,6 +372,10 @@ class PanelButton: NSButton {
 }
 
 private final class PanelSlider: NSSlider {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
+private final class PanelHintStylePicker: NSSegmentedControl {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 

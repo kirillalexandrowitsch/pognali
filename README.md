@@ -1,6 +1,6 @@
 # Pognali
 
-A local chess assistant for Apple Silicon and macOS 14 or later. The white panel shows the move Stockfish 19 recommends and its expected continuation. Two black squares mark the move on the board.
+A local chess assistant for Apple Silicon and macOS 14 or later. The white panel shows the move Stockfish 19 recommends and its expected continuation. Black squares or an arrow mark the move on the board.
 
 ## Getting started
 
@@ -9,7 +9,7 @@ A local chess assistant for Apple Silicon and macOS 14 or later. The white panel
 3. Open a Chess.com analysis board, broadcast, or practice game against a bot. Use the green board and standard Neo pieces. Keep the entire board visible on a built-in or connected display.
 4. Turn on **Auto analysis**. The recommendation updates for the side to move, including if you start partway through a game.
 
-The panel stays above other windows, including in full-screen Spaces. In Settings, you can show the evaluation, change the panel transparency, select the board area, or resume automatic detection.
+The panel stays above other windows, including in full-screen Spaces. In Settings, use **Hint style** to switch between squares and arrows. Squares are the default. You can also show the evaluation, change the panel transparency, select the board area, or resume automatic detection.
 
 The **Level** control selects a native Stockfish 19 skill level from **Stockfish 0** to **Stockfish 20**. The app remembers your choice and recalculates the hint for the current position when you change it. The default is **Stockfish 20**.
 

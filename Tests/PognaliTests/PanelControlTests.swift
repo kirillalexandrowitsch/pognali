@@ -91,6 +91,36 @@ final class PanelControlTests: XCTestCase {
     }
 
     @MainActor
+    func testSettingsSwitchHintStyleAndRememberTheChoice() throws {
+        _ = NSApplication.shared
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let model = PanelModel(defaults: defaults)
+        model.disclosure = .settings
+        let content = PanelView(model: model)
+        let picker = try XCTUnwrap(control("boardHintStyle", in: content, as: NSSegmentedControl.self))
+
+        XCTAssertEqual(model.hintStyle, .squares)
+        XCTAssertEqual(picker.selectedSegment, 0)
+        XCTAssertTrue(picker.acceptsFirstMouse(for: nil))
+        XCTAssertFalse(picker.isHiddenOrHasHiddenAncestor)
+
+        picker.selectedSegment = 1
+        XCTAssertTrue(picker.sendAction(picker.action, to: picker.target))
+        let reopened = PanelModel(defaults: defaults)
+        reopened.disclosure = .settings
+        let reopenedContent = PanelView(model: reopened)
+        let reopenedPicker = try XCTUnwrap(control("boardHintStyle", in: reopenedContent, as: NSSegmentedControl.self))
+        XCTAssertEqual(reopened.hintStyle, .arrows)
+        XCTAssertEqual(reopenedPicker.selectedSegment, 1)
+
+        picker.selectedSegment = 0
+        XCTAssertTrue(picker.sendAction(picker.action, to: picker.target))
+        XCTAssertEqual(PanelModel(defaults: defaults).hintStyle, .squares)
+    }
+
+    @MainActor
     func testTemporaryLossOfRegularWindowsDoesNotQuitAssistant() {
         let delegate = PognaliDelegate()
         XCTAssertFalse(delegate.applicationShouldTerminateAfterLastWindowClosed(NSApplication.shared))
@@ -134,9 +164,14 @@ final class PanelControlTests: XCTestCase {
 
     @MainActor
     private func button(_ identifier: String, in view: NSView) -> NSButton? {
-        if let button = view as? NSButton, button.identifier?.rawValue == identifier { return button }
+        control(identifier, in: view, as: NSButton.self)
+    }
+
+    @MainActor
+    private func control<Control: NSControl>(_ identifier: String, in view: NSView, as type: Control.Type) -> Control? {
+        if let control = view as? Control, control.identifier?.rawValue == identifier { return control }
         for subview in view.subviews {
-            if let button = button(identifier, in: subview) { return button }
+            if let control = control(identifier, in: subview, as: type) { return control }
         }
         return nil
     }
