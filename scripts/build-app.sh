@@ -31,6 +31,14 @@ install -m 755 "$binary_dir/Pognali" "$bundle/Contents/MacOS/Pognali"
 xcrun lipo -thin arm64 "$stage/stockfish/stockfish-macos-universal" -output "$bundle/Contents/Helpers/stockfish"
 chmod 755 "$bundle/Contents/Helpers/stockfish"
 cp packaging/Info.plist "$bundle/Contents/Info.plist"
+iconset="$stage/Pognali.iconset"
+mkdir "$iconset"
+for size in 16 32 128 256 512; do
+  retina_size=$((size * 2))
+  sips -z "$size" "$size" packaging/Pognali.png --out "$iconset/icon_${size}x${size}.png" >/dev/null
+  sips -z "$retina_size" "$retina_size" packaging/Pognali.png --out "$iconset/icon_${size}x${size}@2x.png" >/dev/null
+done
+iconutil -c icns "$iconset" -o "$bundle/Contents/Resources/Pognali.icns"
 cp "$stage/stockfish/"{Copying.txt,AUTHORS,README.md} "$bundle/Contents/Resources/Stockfish/"
 cat > "$bundle/Contents/Resources/Stockfish/Source.txt" <<'NOTICE'
 Stockfish 19 is copyright its authors and distributed under GPL-3.0.
