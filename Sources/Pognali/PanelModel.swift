@@ -9,12 +9,19 @@ struct DisplayedHint: Equatable {
 
 @MainActor
 final class PanelModel: ObservableObject {
+    enum Disclosure { case settings, levels }
+
+    private let defaults: UserDefaults
+    private static let playLevelKey = "playLevel"
     @Published var statusTitle = "Find the board"
     @Published var statusDetail = ""
     @Published var canAnalyze = false
     @Published var analysisEnabled = false
     @Published var hint: DisplayedHint?
-    @Published var menuOpen = false
+    @Published var disclosure: Disclosure?
+    @Published var playLevel: PlayLevel {
+        didSet { defaults.set(playLevel.rawValue, forKey: Self.playLevelKey) }
+    }
     @Published var showEvaluation = UserDefaults.standard.object(forKey: "showEvaluation") as? Bool ?? true {
         didSet { UserDefaults.standard.set(showEvaluation, forKey: "showEvaluation") }
     }
@@ -30,4 +37,14 @@ final class PanelModel: ObservableObject {
     var selectBoard: () -> Void = {}
     var resumeAutomaticDetection: () -> Void = {}
     var pastePosition: () -> Void = {}
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        playLevel = (defaults.object(forKey: Self.playLevelKey) as? Int)
+            .flatMap(PlayLevel.init(rawValue:)) ?? .highest
+    }
+
+    func toggleDisclosure(_ selection: Disclosure) {
+        disclosure = disclosure == selection ? nil : selection
+    }
 }

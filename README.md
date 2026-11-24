@@ -11,6 +11,8 @@ A local chess assistant for Apple Silicon and macOS 14 or later. The white panel
 
 The panel stays above other windows, including in full-screen Spaces. In Settings, you can show the evaluation, change the panel transparency, select the board area, or resume automatic detection.
 
+The **Level** control sets the strength of hints. The available ranges go from **0–100** through **2800–2900** and **2900+**. The app remembers the setting and recalculates the hint for the current position when it changes. Elo ranges are approximate. At levels below the engine's native range, the app sometimes selects a legal move independently and asks Stockfish for its continuation.
+
 When you start partway through a game, the app reads the pieces and the last-move highlights. If the side to move is unclear, the app waits for the next recognizable move. When recovering a position from one frame, the app omits unknown castling rights. To specify the exact rights and move counters, paste the full FEN string from your clipboard. The app checks that its pieces match the board before analyzing.
 
 The system window picker captures the selected window. If the current build already has screen recording permission, the app can also find the board automatically on connected displays. The local signature changes when the app is updated, so an enabled entry in System Settings can still belong to an earlier build.

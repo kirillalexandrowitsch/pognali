@@ -12,9 +12,9 @@ final class PanelDisclosureButton: PanelButton {
         wantsLayer = true
 
         let path = CGMutablePath()
-        path.move(to: CGPoint(x: 2, y: 8))
-        path.addLine(to: CGPoint(x: 7, y: 3))
-        path.addLine(to: CGPoint(x: 12, y: 8))
+        path.move(to: CGPoint(x: 2, y: 3))
+        path.addLine(to: CGPoint(x: 7, y: 8))
+        path.addLine(to: CGPoint(x: 12, y: 3))
         chevron.path = path
         chevron.bounds = CGRect(x: 0, y: 0, width: 14, height: 12)
         chevron.strokeColor = NSColor.black.cgColor

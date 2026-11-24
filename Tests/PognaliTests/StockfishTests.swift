@@ -29,9 +29,10 @@ final class StockfishTests: XCTestCase {
             XCTAssertEqual(output.line.first?.uci, "e2e4")
             info.fulfill()
         }
-        engine.onBestMove = { id, move in
+        engine.onBestMove = { id, move, result in
             XCTAssertEqual(id, request.id)
             XCTAssertEqual(move?.uci, "e2e4")
+            XCTAssertEqual(result?.line.first, move)
             finished.fulfill()
         }
         engine.onError = { message in XCTFail(message) }
@@ -52,7 +53,7 @@ final class StockfishTests: XCTestCase {
         defer { engine.close() }
         let request = SearchRequest(id: UUID(), base: .initial, moves: [])
         let finished = expectation(description: "The restarted engine analyzed the same request")
-        engine.onBestMove = { id, move in
+        engine.onBestMove = { id, move, _ in
             XCTAssertEqual(id, request.id)
             XCTAssertEqual(move?.uci, "e2e4")
             finished.fulfill()
@@ -93,7 +94,7 @@ final class StockfishTests: XCTestCase {
             engine.analyze(second)
             engine.analyze(latest)
         }
-        engine.onBestMove = { id, move in
+        engine.onBestMove = { id, move, _ in
             XCTAssertEqual(id, latest.id)
             XCTAssertEqual(move?.uci, "g1f3")
             finished.fulfill()
@@ -120,6 +121,67 @@ final class StockfishTests: XCTestCase {
 
         await fulfillment(of: [failed], timeout: 5)
         XCTAssertEqual(try launchCount(fixture), 2)
+    }
+
+    @MainActor
+    func testSwitchingLevelDuringSearchOnlyPublishesTheNewFinalMove() async throws {
+        let fixture = try makeEngine(responses: """
+          uci) echo uciok ;;
+          isready) echo readyok ;;
+          'setoption name UCI_Elo value '*) elo="${command##* }" ;;
+          'setoption name UCI_LimitStrength value '*) limited="${command##* }" ;;
+          'go movetime 500 searchmoves g2g4')
+            if [ "$limited:$elo" = 'true:1320' ]; then
+              echo 'info depth 8 score cp 20 pv e2e4'
+              echo 'info depth 9 score cp -110 pv g2g4 d7d5'
+              echo 'bestmove g2g4'
+            fi ;;
+          go*)
+            if [ "$limited" = false ]; then
+              echo 'info depth 8 score cp 30 pv e2e4'
+              if [ "$elo" = '1320' ]; then echo 'bestmove e2e4'; fi
+            fi ;;
+          stop)
+            echo 'info depth 12 score cp 20 pv d2d4'
+            echo 'bestmove d2d4' ;;
+        """)
+        defer { try? FileManager.default.removeItem(at: fixture.deletingLastPathComponent()) }
+        let engine = makeStockfish(fixture)
+        defer { engine.close() }
+
+        let original = SearchRequest(id: UUID(), base: .initial, moves: [])
+        let lower = SearchRequest(id: UUID(), base: .initial, moves: [],
+                                  level: try XCTUnwrap(PlayLevel(rawValue: 9)),
+                                  restrictedMove: try XCTUnwrap(Move(uci: "g2g4")))
+        let restored = SearchRequest(id: UUID(), base: .initial, moves: [])
+        let finishedLower = expectation(description: "The lower level completed on the same board")
+        let finishedRestored = expectation(description: "The unrestricted level was restored")
+        var switched = false
+        engine.onLine = { id, _ in
+            if id == original.id, !switched {
+                switched = true
+                engine.analyze(lower)
+            } else {
+                XCTAssertEqual(id, restored.id, "A superseded or limited search published an interim move")
+            }
+        }
+        engine.onBestMove = { id, move, result in
+            if id == lower.id {
+                XCTAssertEqual(move, lower.restrictedMove)
+                XCTAssertEqual(result?.score, .centipawns(-110))
+                XCTAssertEqual(result?.line.last?.uci, "d7d5")
+                finishedLower.fulfill()
+                engine.analyze(restored)
+            } else {
+                XCTAssertEqual(id, restored.id)
+                XCTAssertEqual(move?.uci, "e2e4")
+                finishedRestored.fulfill()
+            }
+        }
+        engine.onError = { message in XCTFail(message) }
+        engine.analyze(original)
+        await fulfillment(of: [finishedLower, finishedRestored], timeout: 5, enforceOrder: true)
+        XCTAssertEqual(try launchCount(fixture), 1)
     }
 
     @MainActor
@@ -153,7 +215,7 @@ final class StockfishTests: XCTestCase {
                 XCTFail("Unexpected position ID")
             }
         }
-        engine.onBestMove = { id, move in
+        engine.onBestMove = { id, move, _ in
             XCTAssertEqual(id, second.id)
             XCTAssertTrue(requestedSecond)
             XCTAssertNotNil(move.flatMap { afterBlack.playing($0) })
@@ -166,6 +228,42 @@ final class StockfishTests: XCTestCase {
         engine.analyze(first)
 
         await fulfillment(of: [finished], timeout: 10)
+    }
+
+    @MainActor
+    func testRealEngineAnalyzesRestrictedMoveAndNativeElo() async throws {
+        let path = ProcessInfo.processInfo.environment["POGNALI_TEST_STOCKFISH"]
+        guard let path, FileManager.default.isExecutableFile(atPath: path) else {
+            throw XCTSkip("Build the app or point POGNALI_TEST_STOCKFISH to Stockfish 19")
+        }
+        let engine = Stockfish(executable: URL(fileURLWithPath: path))
+        defer { engine.close() }
+
+        let forced = try XCTUnwrap(Move(uci: "g2g4"))
+        let lower = SearchRequest(id: UUID(), base: .initial, moves: [],
+                                  level: try XCTUnwrap(PlayLevel(rawValue: 9)), restrictedMove: forced)
+        let higher = SearchRequest(id: UUID(), base: .initial, moves: [],
+                                   level: try XCTUnwrap(PlayLevel(rawValue: 28)))
+        XCTAssertEqual(higher.level.uciElo, 2850)
+        let finishedLow = expectation(description: "Stockfish evaluated the restricted move")
+        let finishedHigh = expectation(description: "Stockfish finished the native Elo search")
+        engine.onLine = { _, _ in XCTFail("Limited searches must wait for bestmove") }
+        engine.onBestMove = { id, move, result in
+            XCTAssertNotNil(move.flatMap { Position.initial.playing($0) })
+            XCTAssertEqual(result?.line.first, move)
+            XCTAssertNotNil(result?.score)
+            if id == lower.id {
+                XCTAssertEqual(move, forced)
+                finishedLow.fulfill()
+                engine.analyze(higher)
+            } else {
+                XCTAssertEqual(id, higher.id)
+                finishedHigh.fulfill()
+            }
+        }
+        engine.onError = { message in XCTFail(message) }
+        engine.analyze(lower)
+        await fulfillment(of: [finishedLow, finishedHigh], timeout: 10, enforceOrder: true)
     }
 
     @MainActor

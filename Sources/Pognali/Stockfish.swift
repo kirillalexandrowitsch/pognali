@@ -6,10 +6,26 @@ struct SearchRequest: Equatable, Sendable {
     let id: UUID
     let base: Position
     let moves: [Move]
+    let level: PlayLevel
+    let restrictedMove: Move?
+
+    init(id: UUID, base: Position, moves: [Move], level: PlayLevel = .highest, restrictedMove: Move? = nil) {
+        self.id = id
+        self.base = base
+        self.moves = moves
+        self.level = level
+        self.restrictedMove = restrictedMove
+    }
 
     var positionCommand: String {
         let command = "position fen \(base.fen)"
         return moves.isEmpty ? command : command + " moves " + moves.map(\.uci).joined(separator: " ")
+    }
+
+    var searchCommand: String {
+        let time = level.mistakeChance == nil ? 2500 : 500
+        let command = "go movetime \(time)"
+        return restrictedMove.map { command + " searchmoves " + $0.uci } ?? command
     }
 }
 
@@ -103,12 +119,14 @@ final class Stockfish {
     private var writer: DispatchQueue?
     private var reading: Task<Void, Never>?
     private var desired: SearchRequest?
+    private var appliedElo: Int?
+    private var latestLine: EngineOutput?
     private let executable: URL
     private let timeouts: Timeouts
     private var watchdog: Task<Void, Never>?
     private var recoveryAttempted = false
     var onLine: (UUID, EngineOutput) -> Void = { _, _ in }
-    var onBestMove: (UUID, Move?) -> Void = { _, _ in }
+    var onBestMove: (UUID, Move?, EngineOutput?) -> Void = { _, _, _ in }
     var onError: (String) -> Void = { _ in }
 
     init(executable: URL = Stockfish.bundledExecutable, timeouts: Timeouts = Timeouts()) {
@@ -161,6 +179,8 @@ final class Stockfish {
         input = nil
         output = nil
         writer = nil
+        appliedElo = nil
+        latestLine = nil
     }
 
     private func launch() {
@@ -231,11 +251,13 @@ final class Stockfish {
             transition(to: .ready)
             startPendingSearch()
         case (.searching(let id), .bestMove(let move)):
+            let line = latestLine.flatMap { $0.line.first == move ? $0 : nil }
             transition(to: .ready)
             recoveryAttempted = false
-            onBestMove(id, move)
+            onBestMove(id, move, line)
         case (.searching(let id), .info(let result)):
-            onLine(id, result)
+            latestLine = result
+            if desired?.level == .highest { onLine(id, result) }
         case (.stopping, .bestMove):
             transition(to: .ready)
             recoveryAttempted = false
@@ -247,8 +269,17 @@ final class Stockfish {
 
     private func startPendingSearch() {
         guard case .ready = phase, let desired else { return }
+        let elo = desired.level.uciElo
+        var commands: [String] = []
+        if appliedElo != elo {
+            if let elo { commands.append("setoption name UCI_Elo value \(elo)") }
+            commands.append("setoption name UCI_LimitStrength value \(elo != nil)")
+            appliedElo = elo
+        }
+        let options = commands
+        latestLine = nil
         transition(to: .searching(desired.id), timeout: timeouts.search)
-        send { desired.positionCommand + "\ngo movetime 2500" }
+        send { (options + [desired.positionCommand, desired.searchCommand]).joined(separator: "\n") }
     }
 
     private func send(_ command: String) {

@@ -52,16 +52,17 @@ final class PanelController {
     private let model: PanelModel
     private let content: PanelView
     private var subscriptions = Set<AnyCancellable>()
-    private var lastMenuOpen = false
+    private var lastDisclosure: PanelModel.Disclosure?
     private var animatingFrame = false
     private var resizeScheduled = false
 
     init(model: PanelModel) {
         self.model = model
         content = PanelView(model: model)
-        panel = AssistantPanel(contentRect: NSRect(x: 0, y: 0, width: PanelView.width, height: 114),
-                               styleMask: [.titled, .closable, .miniaturizable, .nonactivatingPanel],
-                               backing: .buffered, defer: false)
+        let panel = AssistantPanel(contentRect: NSRect(x: 0, y: 0, width: PanelView.width, height: 114),
+                                   styleMask: [.titled, .closable, .miniaturizable, .nonactivatingPanel],
+                                   backing: .buffered, defer: false)
+        self.panel = panel
         panel.isReleasedWhenClosed = false
         panel.becomesKeyOnlyIfNeeded = false
         panel.configureAsAssistantOverlay(level: .statusBar)
@@ -71,6 +72,11 @@ final class PanelController {
         panel.contentView = content
         panel.title = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "Pognali"
         panel.standardWindowButton(.zoomButton)?.isEnabled = false
+        panel.dismissDisclosure = { [weak model] in
+            guard let model, model.disclosure != nil else { return false }
+            model.disclosure = nil
+            return true
+        }
 
         NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.activeSpaceDidChangeNotification)
             .receive(on: DispatchQueue.main)
@@ -114,18 +120,22 @@ final class PanelController {
 
     private func resize() {
         guard !animatingFrame else { return }
-        let animate = model.menuOpen != lastMenuOpen && panel.isVisible &&
+        let disclosure = model.disclosure
+        let animate = disclosure != lastDisclosure && panel.isVisible &&
             !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        lastMenuOpen = model.menuOpen
-        let closing = animate && !model.menuOpen
-        content.update(keepMenuVisible: closing, animateDisclosure: animate)
+        let closing = animate && disclosure == nil
+        content.update(keepDisclosureVisible: closing ? lastDisclosure : nil, animateDisclosure: animate)
+        lastDisclosure = disclosure
         let height = closing ? content.collapsedHeight : content.contentHeight
         guard height > 0 else { return }
         let fittingRect = NSRect(x: 0, y: 0, width: PanelView.width, height: height)
         let desired = panel.frameRect(forContentRect: fittingRect).size
         let oldFrame = panel.frame
-        let target = NSRect(x: oldFrame.maxX - desired.width, y: oldFrame.maxY - desired.height,
+        var target = NSRect(x: oldFrame.maxX - desired.width, y: oldFrame.maxY - desired.height,
                             width: desired.width, height: desired.height)
+        if disclosure == .levels, let available = panel.screen?.visibleFrame, desired.height <= available.height {
+            target.origin.y = min(max(target.origin.y, available.minY), available.maxY - desired.height)
+        }
         let frameChanged = abs(oldFrame.height - desired.height) > 0.5 ||
                            abs(oldFrame.width - desired.width) > 0.5
         if frameChanged {
