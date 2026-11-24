@@ -217,10 +217,7 @@ final class PanelView: NSView {
         levelPicker.spacing = 9
         levelPicker.edgeInsets = NSEdgeInsets(top: 12, left: 15, bottom: 14, right: 15)
         let width = Self.width - 30
-        let note = label("Approximate Elo", size: 12)
-        note.textColor = .secondaryLabelColor
-        addRow(row([label("Skill level", size: 14, weight: .semibold), spacer(), note], inset: 0),
-               to: levelPicker, inset: 30)
+        addRow(label("Skill level", size: 14, weight: .semibold), to: levelPicker, inset: 30)
 
         let columns = 3
         let rows = stride(from: 0, to: levelOptions.count, by: columns).map { start in
@@ -235,7 +232,7 @@ final class PanelView: NSView {
             grid.column(at: column).width = (width - 2 * grid.columnSpacing) / CGFloat(columns)
         }
         for row in 0..<grid.numberOfRows { grid.row(at: row).height = 33 }
-        grid.setAccessibilityLabel("Elo ranges")
+        grid.setAccessibilityLabel("Stockfish skill levels")
         addRow(grid, to: levelPicker, inset: 30)
         for option in levelOptions { action(option, #selector(selectLevel(_:))) }
         addRow(levelPicker, to: stack)

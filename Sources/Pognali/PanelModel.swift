@@ -12,7 +12,8 @@ final class PanelModel: ObservableObject {
     enum Disclosure { case settings, levels }
 
     private let defaults: UserDefaults
-    private static let playLevelKey = "playLevel"
+    // The old playLevel key stored Elo band indices.
+    private static let playLevelKey = "stockfishSkillLevel"
     @Published var statusTitle = "Find the board"
     @Published var statusDetail = ""
     @Published var canAnalyze = false

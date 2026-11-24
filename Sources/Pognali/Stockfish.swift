@@ -7,25 +7,17 @@ struct SearchRequest: Equatable, Sendable {
     let base: Position
     let moves: [Move]
     let level: PlayLevel
-    let restrictedMove: Move?
 
-    init(id: UUID, base: Position, moves: [Move], level: PlayLevel = .highest, restrictedMove: Move? = nil) {
+    init(id: UUID, base: Position, moves: [Move], level: PlayLevel = .highest) {
         self.id = id
         self.base = base
         self.moves = moves
         self.level = level
-        self.restrictedMove = restrictedMove
     }
 
     var positionCommand: String {
         let command = "position fen \(base.fen)"
         return moves.isEmpty ? command : command + " moves " + moves.map(\.uci).joined(separator: " ")
-    }
-
-    var searchCommand: String {
-        let time = level.mistakeChance == nil ? 2500 : 500
-        let command = "go movetime \(time)"
-        return restrictedMove.map { command + " searchmoves " + $0.uci } ?? command
     }
 }
 
@@ -119,7 +111,7 @@ final class Stockfish {
     private var writer: DispatchQueue?
     private var reading: Task<Void, Never>?
     private var desired: SearchRequest?
-    private var appliedElo: Int?
+    private var appliedLevel = PlayLevel.highest
     private var latestLine: EngineOutput?
     private let executable: URL
     private let timeouts: Timeouts
@@ -179,7 +171,7 @@ final class Stockfish {
         input = nil
         output = nil
         writer = nil
-        appliedElo = nil
+        appliedLevel = .highest
         latestLine = nil
     }
 
@@ -244,7 +236,7 @@ final class Stockfish {
             send("setoption name Threads value \(threads)")
             send("setoption name Hash value 64")
             send("setoption name UCI_LimitStrength value false")
-            send("setoption name Skill Level value 20")
+            send("setoption name Skill Level value \(PlayLevel.highest.rawValue)")
             send("setoption name MultiPV value 1")
             send("isready")
         case (.preparing, .ready):
@@ -269,17 +261,14 @@ final class Stockfish {
 
     private func startPendingSearch() {
         guard case .ready = phase, let desired else { return }
-        let elo = desired.level.uciElo
-        var commands: [String] = []
-        if appliedElo != elo {
-            if let elo { commands.append("setoption name UCI_Elo value \(elo)") }
-            commands.append("setoption name UCI_LimitStrength value \(elo != nil)")
-            appliedElo = elo
-        }
-        let options = commands
+        let levelChanged = appliedLevel != desired.level
+        appliedLevel = desired.level
         latestLine = nil
         transition(to: .searching(desired.id), timeout: timeouts.search)
-        send { (options + [desired.positionCommand, desired.searchCommand]).joined(separator: "\n") }
+        send {
+            let options = levelChanged ? "setoption name Skill Level value \(desired.level.rawValue)\n" : ""
+            return options + desired.positionCommand + "\ngo movetime 2500"
+        }
     }
 
     private func send(_ command: String) {
