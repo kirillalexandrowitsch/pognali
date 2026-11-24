@@ -267,7 +267,9 @@ final class Stockfish {
         transition(to: .searching(desired.id), timeout: timeouts.search)
         send {
             let options = levelChanged ? "setoption name Skill Level value \(desired.level.rawValue)\n" : ""
-            return options + desired.positionCommand + "\ngo movetime 2500"
+            // Lower skill levels pick their move earlier in iterative deepening.
+            let milliseconds = desired.level == .highest ? 2500 : 250 + 50 * desired.level.rawValue
+            return options + desired.positionCommand + "\ngo movetime \(milliseconds)"
         }
     }
 

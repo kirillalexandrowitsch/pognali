@@ -130,17 +130,18 @@ final class StockfishTests: XCTestCase {
           isready) echo readyok ;;
           'setoption name Skill Level value '*) skill="${command##* }" ;;
           'setoption name UCI_LimitStrength value '*) limited="${command##* }" ;;
+          'go movetime 250')
+            if [ "$limited:$skill" = 'false:0' ]; then
+              echo 'info depth 8 score cp 20 pv e2e4'
+              echo 'info depth 9 score cp -10 pv d2d4 d7d5'
+              echo 'bestmove d2d4'
+              played_lower=true
+            fi ;;
           'go movetime 2500')
-            case "$limited:$skill" in
-              false:0)
-                echo 'info depth 8 score cp 20 pv e2e4'
-                echo 'info depth 9 score cp -10 pv d2d4 d7d5'
-                echo 'bestmove d2d4'
-                played_lower=true ;;
-              false:20)
-                echo 'info depth 8 score cp 30 pv e2e4'
-                if [ "$played_lower" = true ]; then echo 'bestmove e2e4'; fi ;;
-            esac ;;
+            if [ "$limited:$skill" = 'false:20' ]; then
+              echo 'info depth 8 score cp 30 pv e2e4'
+              if [ "$played_lower" = true ]; then echo 'bestmove e2e4'; fi
+            fi ;;
           stop)
             echo 'info depth 12 score cp 20 pv g1f3'
             echo 'bestmove g1f3' ;;
