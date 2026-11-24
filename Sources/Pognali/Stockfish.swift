@@ -138,12 +138,11 @@ final class Stockfish {
     func analyze(_ request: SearchRequest?) {
         guard desired != request else { return }
         desired = request
+        // A replacement search has its own recovery attempt, even if stop times out.
+        recoveryAttempted = false
         switch phase {
         case .stopped:
-            if request != nil {
-                recoveryAttempted = false
-                launch()
-            }
+            if request != nil { launch() }
         case .ready:
             startPendingSearch()
         case .searching:
@@ -245,14 +244,12 @@ final class Stockfish {
         case (.searching(let id), .bestMove(let move)):
             let line = latestLine.flatMap { $0.line.first == move ? $0 : nil }
             transition(to: .ready)
-            recoveryAttempted = false
             onBestMove(id, move, line)
         case (.searching(let id), .info(let result)):
             latestLine = result
             if desired?.level == .highest { onLine(id, result) }
         case (.stopping, .bestMove):
             transition(to: .ready)
-            recoveryAttempted = false
             startPendingSearch()
         default:
             break

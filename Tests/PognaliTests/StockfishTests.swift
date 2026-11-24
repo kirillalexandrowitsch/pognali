@@ -66,15 +66,15 @@ final class StockfishTests: XCTestCase {
     }
 
     @MainActor
-    func testRestartsEngineAfterMissedStopWithOnlyTheNewestRequest() async throws {
+    func testNewestRequestCanRecoverAfterThePreviousRequestAlreadyRestarted() async throws {
         let fixture = try makeEngine(responses: """
-          uci) echo uciok ;;
+          uci) if [ "$launch" -gt 1 ]; then echo uciok; fi ;;
           isready) echo readyok ;;
           position*) position="$command" ;;
-          go*)
-            if [ "$launch" -eq 1 ]; then
-              echo 'info depth 8 score cp 20 pv e2e4'
-            elif [ "${position##* moves }" = 'e2e4 e7e5' ]; then
+          'setoption name Skill Level value '*) skill="${command##* }" ;;
+          'go movetime 2500') echo 'info depth 8 score cp 20 pv e2e4' ;;
+          'go movetime 250')
+            if [ "$skill:${position##* moves }" = '0:e2e4 e7e5' ]; then
               echo 'bestmove g1f3'
             else
               echo 'bestmove a2a3'
@@ -87,7 +87,8 @@ final class StockfishTests: XCTestCase {
         let e5 = try XCTUnwrap(Move(uci: "e7e5"))
         let first = SearchRequest(id: UUID(), base: .initial, moves: [])
         let second = SearchRequest(id: UUID(), base: .initial, moves: [e4])
-        let latest = SearchRequest(id: UUID(), base: .initial, moves: [e4, e5])
+        let latest = SearchRequest(id: UUID(), base: .initial, moves: [e4, e5],
+                                   level: try XCTUnwrap(PlayLevel(rawValue: 0)))
         let finished = expectation(description: "Only the latest position completed")
         engine.onLine = { id, _ in
             XCTAssertEqual(id, first.id)
@@ -99,11 +100,14 @@ final class StockfishTests: XCTestCase {
             XCTAssertEqual(move?.uci, "g1f3")
             finished.fulfill()
         }
-        engine.onError = { message in XCTFail(message) }
+        engine.onError = { message in
+            XCTFail(message)
+            finished.fulfill()
+        }
         engine.analyze(first)
 
         await fulfillment(of: [finished], timeout: 5)
-        XCTAssertEqual(try launchCount(fixture), 2)
+        XCTAssertEqual(try launchCount(fixture), 3)
     }
 
     @MainActor
