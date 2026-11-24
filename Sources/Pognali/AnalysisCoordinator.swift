@@ -361,14 +361,7 @@ final class AnalysisCoordinator {
                                     observedAt: observedAt)
         candidateObservedAt = nil
         hintInterval = Diagnostics.performance.beginInterval("First hint")
-        let restrictedMove: Move?
-        if let chance = level.mistakeChance, Double.random(in: 0..<1) < chance {
-            restrictedMove = current.legalMoves().randomElement()
-        } else {
-            restrictedMove = nil
-        }
-        engine.analyze(SearchRequest(id: id, base: base, moves: tracker.moves, level: level,
-                                     restrictedMove: restrictedMove))
+        engine.analyze(SearchRequest(id: id, base: base, moves: tracker.moves, level: level))
     }
 
     private func analysisToggled(_ enabled: Bool) {

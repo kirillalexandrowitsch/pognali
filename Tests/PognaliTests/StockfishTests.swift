@@ -128,22 +128,22 @@ final class StockfishTests: XCTestCase {
         let fixture = try makeEngine(responses: """
           uci) echo uciok ;;
           isready) echo readyok ;;
-          'setoption name UCI_Elo value '*) elo="${command##* }" ;;
+          'setoption name Skill Level value '*) skill="${command##* }" ;;
           'setoption name UCI_LimitStrength value '*) limited="${command##* }" ;;
-          'go movetime 500 searchmoves g2g4')
-            if [ "$limited:$elo" = 'true:1320' ]; then
-              echo 'info depth 8 score cp 20 pv e2e4'
-              echo 'info depth 9 score cp -110 pv g2g4 d7d5'
-              echo 'bestmove g2g4'
-            fi ;;
-          go*)
-            if [ "$limited" = false ]; then
-              echo 'info depth 8 score cp 30 pv e2e4'
-              if [ "$elo" = '1320' ]; then echo 'bestmove e2e4'; fi
-            fi ;;
+          'go movetime 2500')
+            case "$limited:$skill" in
+              false:0)
+                echo 'info depth 8 score cp 20 pv e2e4'
+                echo 'info depth 9 score cp -10 pv d2d4 d7d5'
+                echo 'bestmove d2d4'
+                played_lower=true ;;
+              false:20)
+                echo 'info depth 8 score cp 30 pv e2e4'
+                if [ "$played_lower" = true ]; then echo 'bestmove e2e4'; fi ;;
+            esac ;;
           stop)
-            echo 'info depth 12 score cp 20 pv d2d4'
-            echo 'bestmove d2d4' ;;
+            echo 'info depth 12 score cp 20 pv g1f3'
+            echo 'bestmove g1f3' ;;
         """)
         defer { try? FileManager.default.removeItem(at: fixture.deletingLastPathComponent()) }
         let engine = makeStockfish(fixture)
@@ -151,8 +151,7 @@ final class StockfishTests: XCTestCase {
 
         let original = SearchRequest(id: UUID(), base: .initial, moves: [])
         let lower = SearchRequest(id: UUID(), base: .initial, moves: [],
-                                  level: try XCTUnwrap(PlayLevel(rawValue: 9)),
-                                  restrictedMove: try XCTUnwrap(Move(uci: "g2g4")))
+                                  level: try XCTUnwrap(PlayLevel(rawValue: 0)))
         let restored = SearchRequest(id: UUID(), base: .initial, moves: [])
         let finishedLower = expectation(description: "The lower level completed on the same board")
         let finishedRestored = expectation(description: "The unrestricted level was restored")
@@ -167,8 +166,8 @@ final class StockfishTests: XCTestCase {
         }
         engine.onBestMove = { id, move, result in
             if id == lower.id {
-                XCTAssertEqual(move, lower.restrictedMove)
-                XCTAssertEqual(result?.score, .centipawns(-110))
+                XCTAssertEqual(move?.uci, "d2d4")
+                XCTAssertEqual(result?.score, .centipawns(-10))
                 XCTAssertEqual(result?.line.last?.uci, "d7d5")
                 finishedLower.fulfill()
                 engine.analyze(restored)
@@ -231,7 +230,7 @@ final class StockfishTests: XCTestCase {
     }
 
     @MainActor
-    func testRealEngineAnalyzesRestrictedMoveAndNativeElo() async throws {
+    func testRealEngineAnalyzesAtNativeSkillLevels() async throws {
         let path = ProcessInfo.processInfo.environment["POGNALI_TEST_STOCKFISH"]
         guard let path, FileManager.default.isExecutableFile(atPath: path) else {
             throw XCTSkip("Build the app or point POGNALI_TEST_STOCKFISH to Stockfish 19")
@@ -239,21 +238,18 @@ final class StockfishTests: XCTestCase {
         let engine = Stockfish(executable: URL(fileURLWithPath: path))
         defer { engine.close() }
 
-        let forced = try XCTUnwrap(Move(uci: "g2g4"))
         let lower = SearchRequest(id: UUID(), base: .initial, moves: [],
-                                  level: try XCTUnwrap(PlayLevel(rawValue: 9)), restrictedMove: forced)
+                                  level: try XCTUnwrap(PlayLevel(rawValue: 0)))
         let higher = SearchRequest(id: UUID(), base: .initial, moves: [],
-                                   level: try XCTUnwrap(PlayLevel(rawValue: 28)))
-        XCTAssertEqual(higher.level.uciElo, 2850)
-        let finishedLow = expectation(description: "Stockfish evaluated the restricted move")
-        let finishedHigh = expectation(description: "Stockfish finished the native Elo search")
+                                   level: try XCTUnwrap(PlayLevel(rawValue: 19)))
+        let finishedLow = expectation(description: "Stockfish finished skill level 0")
+        let finishedHigh = expectation(description: "Stockfish finished skill level 19")
         engine.onLine = { _, _ in XCTFail("Limited searches must wait for bestmove") }
         engine.onBestMove = { id, move, result in
             XCTAssertNotNil(move.flatMap { Position.initial.playing($0) })
             XCTAssertEqual(result?.line.first, move)
             XCTAssertNotNil(result?.score)
             if id == lower.id {
-                XCTAssertEqual(move, forced)
                 finishedLow.fulfill()
                 engine.analyze(higher)
             } else {

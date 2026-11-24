@@ -4,7 +4,7 @@ final class PanelLevelButton: PanelButton {
     private let caption = NSAttributedString(string: "Уровень", attributes: [
         .font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.secondaryLabelColor
     ])
-    private var range = NSAttributedString(string: "")
+    private var levelTitle = NSAttributedString(string: "")
     private var expanded = false
 
     override init(frame: NSRect) {
@@ -24,7 +24,7 @@ final class PanelLevelButton: PanelButton {
         state = expanded ? .on : .off
         setAccessibilityLabel("Уровень игры, \(title)")
         setAccessibilityHelp(expanded ? "Свернуть список уровней" : "Раскрыть список уровней")
-        range = NSAttributedString(string: title, attributes: [
+        levelTitle = NSAttributedString(string: title, attributes: [
             .font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .semibold),
             .foregroundColor: NSColor.black
         ])
@@ -43,7 +43,7 @@ final class PanelLevelButton: PanelButton {
         }
 
         caption.draw(at: NSPoint(x: 10, y: bounds.midY - caption.size().height))
-        range.draw(at: NSPoint(x: 10, y: bounds.midY))
+        levelTitle.draw(at: NSPoint(x: 10, y: bounds.midY))
         drawIcon(expanded ? "chevron.up" : "chevron.down", size: 9,
                  center: NSPoint(x: bounds.maxX - 13, y: bounds.midY), color: .black)
     }
