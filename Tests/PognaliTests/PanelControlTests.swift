@@ -142,6 +142,46 @@ final class PanelControlTests: XCTestCase {
     }
 
     @MainActor
+    func testPanelKeepsItsFittingSizeWhenAppKitRequestsAnotherSize() async {
+        _ = NSApplication.shared
+        let model = PanelModel()
+        model.permissionNeeded = true
+        let controller = PanelController(model: model)
+        let panel = controller.panel
+        controller.show()
+        defer { panel.orderOut(nil) }
+        let compactSize = panel.frame.size
+
+        panel.setContentSize(NSSize(width: PanelView.width, height: 0))
+        XCTAssertEqual(panel.frame.size, compactSize)
+        panel.setContentSize(NSSize(width: PanelView.width, height: 520))
+        XCTAssertEqual(panel.frame.size, compactSize)
+
+        var proposedFrame = panel.frame
+        proposedFrame.size = NSSize(width: PanelView.width + 100, height: 550)
+        panel.setFrame(proposedFrame, display: false)
+        XCTAssertEqual(panel.frame.size, compactSize)
+        panel.setFrame(proposedFrame, display: false, animate: false)
+        XCTAssertEqual(panel.frame.size, compactSize)
+
+        let newOrigin = NSPoint(x: panel.frame.minX - 20, y: panel.frame.minY)
+        panel.setFrameOrigin(newOrigin)
+        XCTAssertEqual(panel.frame.origin, newOrigin)
+        XCTAssertEqual(panel.frame.size, compactSize)
+
+        model.disclosure = .settings
+        await afterQueuedRedraw()
+        let settingsSize = panel.frame.size
+        XCTAssertGreaterThan(settingsSize.height, compactSize.height)
+        panel.setContentSize(NSSize(width: PanelView.width + 100, height: 520))
+        XCTAssertEqual(panel.frame.size, settingsSize)
+
+        model.disclosure = nil
+        await afterQueuedRedraw()
+        XCTAssertEqual(panel.frame.size, compactSize)
+    }
+
+    @MainActor
     func testPanelParticipatesInOtherAppsFullScreenSpacesWithoutAPin() {
         _ = NSApplication.shared
         let controller = PanelController(model: PanelModel())

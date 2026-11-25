@@ -48,7 +48,7 @@ final class PognaliDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
 @MainActor
 final class PanelController {
-    let panel: NSPanel
+    let panel: AssistantPanel
     private let model: PanelModel
     private let content: PanelView
     private var subscriptions = Set<AnyCancellable>()
@@ -136,13 +136,9 @@ final class PanelController {
         if disclosure == .levels, let available = panel.screen?.visibleFrame, desired.height <= available.height {
             target.origin.y = min(max(target.origin.y, available.minY), available.maxY - desired.height)
         }
-        let frameChanged = abs(oldFrame.height - desired.height) > 0.5 ||
-                           abs(oldFrame.width - desired.width) > 0.5
-        if frameChanged {
-            animatingFrame = animate
-            panel.setFrame(target, display: true, animate: animate)
-            animatingFrame = false
-        }
+        animatingFrame = animate
+        panel.applyLayoutFrame(target, animate: animate)
+        animatingFrame = false
         if animate {
             // Apply capture or settings changes arriving while AppKit resized the window.
             scheduleResize()
