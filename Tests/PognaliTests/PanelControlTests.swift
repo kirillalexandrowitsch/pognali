@@ -142,6 +142,31 @@ final class PanelControlTests: XCTestCase {
     }
 
     @MainActor
+    func testCapturePermissionButtonKeepsPaddingAroundItsLabel() throws {
+        _ = NSApplication.shared
+        let model = PanelModel()
+        model.permissionNeeded = true
+        if #available(macOS 15.2, *) {
+            model.statusTitle = "Window access required"
+            model.statusDetail = "Share the window with the chessboard"
+        } else {
+            model.statusTitle = "Screen access required"
+            model.statusDetail = "Allow screen capture in macOS settings"
+        }
+        let controller = PanelController(model: model)
+        let panel = controller.panel
+        controller.show()
+        defer { panel.orderOut(nil) }
+        let content = try XCTUnwrap(panel.contentView)
+        content.layoutSubtreeIfNeeded()
+        let permission = try XCTUnwrap(button("capturePermission", in: content))
+        XCTAssertFalse(permission.isHiddenOrHasHiddenAncestor)
+        let font = try XCTUnwrap(permission.font)
+        let titleWidth = (permission.title as NSString).size(withAttributes: [.font: font]).width
+        XCTAssertGreaterThanOrEqual(permission.bounds.width - titleWidth, 16)
+    }
+
+    @MainActor
     func testPanelKeepsItsFittingSizeWhenAppKitRequestsAnotherSize() async {
         _ = NSApplication.shared
         let model = PanelModel()
