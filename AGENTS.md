@@ -1,5 +1,7 @@
 # Pognali Git workflow
 
+- Use English throughout the repository, including branch names, commit subjects and bodies,
+  pull request titles and descriptions, changelog entries, documentation, and app text.
 - For every repository change, fetch `origin/main` and create a branch from it using
   `feat/<slug>`, `fix/<slug>`, `chore/<slug>`, or `docs/<slug>`. If the checkout is in
   use, create a separate worktree.

@@ -8,19 +8,22 @@
 2. Open one PR per task with `main` as the base. If you need changes from an open PR,
    wait for it to merge and branch from the updated `origin/main`, or put both changes
    in one PR.
-3. Add a [change note](.changes/README.md) for app changes. Release normally updates the
+3. Write branch names, commit messages, PR titles and descriptions, release notes,
+   documentation, and app text in English.
+4. Add a [change note](.changes/README.md) for app changes. Release normally updates the
    version and build number in `packaging/Info.plist` and adds the version section to
    `CHANGELOG.md`. For a one-off manual version bump, update both numbers and add a
    changelog section without a change note.
-4. Run the checks below. Rebase on `origin/main` before pushing and rerun the checks.
+5. Run the checks below. Rebase on `origin/main` before pushing and rerun the checks.
    Use `git push --force-with-lease` to update a published task branch after rebasing.
-5. Open the PR to `main` using the [template](.github/PULL_REQUEST_TEMPLATE.md).
+6. Open the PR to `main` using the [template](.github/PULL_REQUEST_TEMPLATE.md).
    Check that CI passes and the PR is mergeable. Use **Squash and merge** once the
    checks pass. GitHub deletes the merged task branch.
 
 ## Checks
 
 ```sh
+python3 scripts/check-language.py
 python3 scripts/release.py check
 ./scripts/build-app.sh
 POGNALI_TEST_STOCKFISH="$PWD/dist/Pognali.app/Contents/Helpers/stockfish" swift test
@@ -28,7 +31,8 @@ POGNALI_TEST_STOCKFISH="$PWD/dist/Pognali.app/Contents/Helpers/stockfish" swift 
 
 Run `python3 scripts/release.py check --staged` to validate the staged changes.
 You can enable the repository's hooks with `git config --local core.hooksPath .githooks`
-in a clone without other hooks configured. CI runs the macOS build and Stockfish tests.
+in a clone without other hooks configured. CI checks tracked text, PR metadata and
+commit messages for Cyrillic characters and runs the macOS build and Stockfish tests.
 
 ## UI changes
 

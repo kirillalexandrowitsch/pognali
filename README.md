@@ -7,7 +7,7 @@ A local chess assistant for Apple Silicon and macOS 14 or later. The white panel
 1. Open **Pognali.app**. A local build puts it in the **dist** directory.
 2. If prompted, click **Choose window**, select the browser window in the macOS picker, and confirm. Access lasts until capture ends. For macOS 14–15.1, use the system screen recording permission.
 3. Open a Chess.com analysis board, broadcast, or practice game against a bot. Use the green board and standard Neo pieces. Keep the entire board visible on a built-in or connected display.
-4. Turn on **Auto analysis**. The recommendation updates for the side to move, including if you start partway through a game.
+4. Turn on **Auto analysis**. The recommendation updates for the side to move, including when you start the assistant partway through a game.
 
 The panel stays above other windows, including in full-screen Spaces. In Settings, use **Hint style** to switch between squares and arrows. Squares are the default. You can also show the evaluation, change the panel transparency, select the board area, or resume automatic detection.
 
@@ -37,6 +37,6 @@ The first command tests board geometry, move rules, and parsing engine output. T
 
 Recognition tests use crops of the Chess.com analysis board with the green theme and Neo pieces. The sequence skips a frame between 1. e4 and 1… e5 and ends with the same position on a flipped board at a different scale. These tests run without a browser or Chess.com account.
 
-To profile locally, record a session in Instruments and select subsystem `io.github.kirillalexandrowitsch.pognali` and category `performance`. Signposts measure capture, recognition, and the time from the first detected position to the hint. They record only technical measurements.
+To profile locally, record a session in Instruments and select subsystem `io.github.kirillalexandrowitsch.pognali` and category `performance`. Signposts measure capture, recognition, and the time from the first detected position to the hint. They record timing and other technical measurements.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the branch, pull request, and release workflow.
