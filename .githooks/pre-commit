@@ -1,0 +1,6 @@
+#!/bin/sh
+set -eu
+
+if git diff --cached --name-only -- .changes CHANGELOG.md packaging/Info.plist | grep -q .; then
+    exec python3 scripts/release.py check --staged
+fi
