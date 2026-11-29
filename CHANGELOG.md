@@ -3,3 +3,9 @@
 See the Git history for versions up to and including 0.1.19.
 
 ## [Unreleased]
+
+## [0.2.0] — 2026-11-29
+
+### Changed
+
+- Pognali shows its interface, accessibility labels, and help in English.
