@@ -38,3 +38,5 @@ The first command tests board geometry, move rules, and parsing engine output. T
 Recognition tests use crops of the Chess.com analysis board with the green theme and Neo pieces. The sequence skips a frame between 1. e4 and 1… e5 and ends with the same position on a flipped board at a different scale. These tests run without a browser or Chess.com account.
 
 To profile locally, record a session in Instruments and select subsystem `io.github.kirillalexandrowitsch.pognali` and category `performance`. Signposts measure capture, recognition, and the time from the first detected position to the hint. They record only technical measurements.
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the branch, pull request, and release workflow.

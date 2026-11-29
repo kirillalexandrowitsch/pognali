@@ -1,0 +1,48 @@
+name: PR base
+
+on:
+  pull_request_target:
+    types: [opened, reopened, edited, closed]
+
+permissions:
+  pull-requests: write
+  issues: write
+
+jobs:
+  retarget:
+    if: github.event.action != 'closed' && github.event.pull_request.base.ref != github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # This workflow only uses GitHub metadata and never checks out PR code.
+      - name: Move the PR to the default branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.number }}
+          FROM: ${{ github.event.pull_request.base.ref }}
+          TO: ${{ github.event.repository.default_branch }}
+        run: |
+          gh api --method PATCH "repos/$GITHUB_REPOSITORY/pulls/$PR" -f base="$TO" --silent
+          gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body "Moved this PR from $FROM to $TO so its changes can ship. If it depends on another open PR, merge that one first and rebase this branch onto $TO."
+
+  rescue:
+    if: github.event.action == 'closed' && github.event.pull_request.merged && github.event.pull_request.base.ref != github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Track the changes that need to reach the default branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.number }}
+          FROM: ${{ github.event.pull_request.base.ref }}
+          TO: ${{ github.event.repository.default_branch }}
+        run: |
+          title="Bring the changes from #$PR into $TO"
+          body="PR #$PR was merged into $FROM. Bring the changes into $TO to include them in a release."
+          url=$(gh pr list --repo "$GITHUB_REPOSITORY" --base "$TO" --head "$FROM" --json url --jq '.[0].url // ""')
+          if [[ -z "$url" ]]; then
+            if ! url=$(gh pr create --repo "$GITHUB_REPOSITORY" --base "$TO" --head "$FROM" --title "$title" --body "$body"); then
+              url=$(gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "$body")
+            fi
+          fi
+          gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body "$body See $url for details."
