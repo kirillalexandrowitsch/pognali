@@ -166,9 +166,12 @@ final class PanelView: NSView {
         } else {
             permissionTitle = "Allow"
         }
+        permission.identifier = NSUserInterfaceItemIdentifier("capturePermission")
         configureButton(permission, title: permissionTitle, selector: #selector(allowCapture))
         permission.primary = true
-        let result = row([stateIcon, resultText, spacer(), score, permission])
+        permission.setContentCompressionResistancePriority(.required, for: .horizontal)
+        let result = row([stateIcon, resultText, score, permission])
+        result.spacing = 4
         let height = result.heightAnchor.constraint(equalToConstant: 66)
         height.isActive = true
         resultHeight = height

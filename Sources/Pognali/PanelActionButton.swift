@@ -18,7 +18,7 @@ final class PanelActionButton: PanelButton {
     required init?(coder: NSCoder) { nil }
 
     override var intrinsicContentSize: NSSize {
-        let inset = primary ? 24.0 : 55.0
+        let inset = primary ? 16.0 : 55.0
         return NSSize(width: ceil((title as NSString).size(withAttributes: titleAttributes).width + inset),
                       height: primary ? 30 : 33)
     }
