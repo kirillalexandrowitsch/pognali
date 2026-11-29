@@ -1,7 +1,7 @@
 import AppKit
 
 final class PanelLevelButton: PanelButton {
-    private let caption = NSAttributedString(string: "Уровень", attributes: [
+    private let caption = NSAttributedString(string: "Level", attributes: [
         .font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.secondaryLabelColor
     ])
     private var levelTitle = NSAttributedString(string: "")
@@ -22,8 +22,8 @@ final class PanelLevelButton: PanelButton {
         title = level.title
         self.expanded = expanded
         state = expanded ? .on : .off
-        setAccessibilityLabel("Уровень игры, \(title)")
-        setAccessibilityHelp(expanded ? "Свернуть список уровней" : "Раскрыть список уровней")
+        setAccessibilityLabel("Skill level, \(title)")
+        setAccessibilityHelp(expanded ? "Collapse the skill level list" : "Expand the skill level list")
         levelTitle = NSAttributedString(string: title, attributes: [
             .font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .semibold),
             .foregroundColor: NSColor.black

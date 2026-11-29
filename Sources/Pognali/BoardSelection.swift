@@ -45,7 +45,7 @@ final class BoardSelection {
         }
         canvas.onChange(canvas.selection)
 
-        let title = NSScreen.screens.firstIndex { $0.displayID == id }.map { "Дисплей \($0 + 1)" } ?? ""
+        let title = NSScreen.screens.firstIndex { $0.displayID == id }.map { "Display \($0 + 1)" } ?? ""
         let controls = SelectionHostingView(rootView: SelectionControls(state: state, display: title,
                                                                   abort: abort, confirm: confirm))
         controls.frame = NSRect(x: max(10, size.width - 371), y: max(10, size.height - 185),
@@ -75,14 +75,14 @@ private struct SelectionControls: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
-            Text("Выбор области доски").font(.system(size: 17, weight: .semibold))
+            Text("Select the board area").font(.system(size: 17, weight: .semibold))
             Text(display).font(.caption).foregroundStyle(.secondary)
-            Text("Выдели все 64 клетки.").font(.system(size: 13))
+            Text("Select all 64 squares.").font(.system(size: 13))
             Divider()
             HStack(spacing: 10) {
-                Button("Отмена", action: abort).keyboardShortcut(.cancelAction)
+                Button("Cancel", action: abort).keyboardShortcut(.cancelAction)
                 Spacer()
-                Button("Подтвердить", action: confirm).keyboardShortcut(.defaultAction)
+                Button("Confirm", action: confirm).keyboardShortcut(.defaultAction)
                     .buttonStyle(.borderedProminent).tint(.black)
                     .disabled(!state.canConfirm)
             }

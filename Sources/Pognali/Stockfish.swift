@@ -176,7 +176,7 @@ final class Stockfish {
 
     private func launch() {
         guard FileManager.default.isExecutableFile(atPath: executable.path) else {
-            fail("Движок не найден. Запусти собранное приложение Погнали.")
+            fail("Stockfish is missing. Launch the packaged Pognali app.")
             return
         }
         let process = Process()
@@ -184,7 +184,7 @@ final class Stockfish {
         let output = Pipe()
         let inputHandle = input.fileHandleForWriting
         guard fcntl(inputHandle.fileDescriptor, F_SETNOSIGPIPE, 1) != -1 else {
-            fail("Не удалось открыть связь со Stockfish.")
+            fail("Could not connect to Stockfish.")
             return
         }
         process.executableURL = executable
@@ -209,10 +209,10 @@ final class Stockfish {
                     self.handle(event)
                 }
                 guard let self, let process, self.process === process, !Task.isCancelled else { return }
-                self.recover("Stockfish завершил работу. Включи автоанализ снова.", reason: "closed output")
+                self.recover("Stockfish stopped. Turn auto analysis on again.", reason: "closed output")
             } catch {
                 guard let self, let process, self.process === process, !Task.isCancelled else { return }
-                self.recover("Связь со Stockfish прервалась.", reason: "invalid or excessive output")
+                self.recover("Lost the connection to Stockfish.", reason: "invalid or excessive output")
             }
         }
 
@@ -221,14 +221,14 @@ final class Stockfish {
             transition(to: .handshake, timeout: timeouts.startup)
             send("uci")
         } catch {
-            fail("Не удалось запустить Stockfish.")
+            fail("Could not start Stockfish.")
         }
     }
 
     private func handle(_ event: EngineEvent) {
         switch (phase, event) {
         case (_, .rejectedPosition):
-            fail("Stockfish отклонил позицию. Вернись к стартовой позиции.")
+            fail("Stockfish rejected the position. Return to the starting position.")
         case (.handshake, .handshake):
             transition(to: .preparing, timeout: timeouts.startup)
             let threads = min(4, max(1, ProcessInfo.processInfo.activeProcessorCount - 2))
@@ -282,7 +282,7 @@ final class Stockfish {
             } catch {
                 DispatchQueue.main.async { [weak self, weak process] in
                     guard let self, let process, self.process === process else { return }
-                    self.recover("Связь со Stockfish прервалась.", reason: "write failure")
+                    self.recover("Lost the connection to Stockfish.", reason: "write failure")
                 }
             }
         }
@@ -300,7 +300,7 @@ final class Stockfish {
                 return
             }
             guard !Task.isCancelled else { return }
-            self?.recover("Stockfish не ответил. Включи автоанализ снова.", reason: "timeout")
+            self?.recover("Stockfish did not respond. Turn auto analysis on again.", reason: "timeout")
         }
     }
 

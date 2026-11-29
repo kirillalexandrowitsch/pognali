@@ -85,12 +85,12 @@ final class SharedWindowCapture: NSObject, SCContentSharingPickerObserver, SCStr
         guard registered, existing === stream else { return }
         guard filter.style == .window, let window = filter.includedWindows.first,
               filter.includedWindows.count == 1 else {
-            completeSelection("Выбери одно окно браузера")
+            completeSelection("Choose one browser window")
             return
         }
         let contentSize = filter.contentRect.size
         guard CaptureGeometry.isUsable(filter.contentRect), CaptureGeometry.isUsable(window.frame) else {
-            completeSelection("Окно закрыто. Выбери его снова")
+            completeSelection("The window closed. Choose it again.")
             return
         }
         // The filter size can be fractional. Rounding down by a pixel rescales the entire image.
@@ -102,7 +102,7 @@ final class SharedWindowCapture: NSObject, SCContentSharingPickerObserver, SCStr
         let height = (size.height * scale).rounded(.up)
         guard width >= 1, height >= 1, width <= 8192, height <= 8192,
               Raster.supportsImage(width: Int(width), height: Int(height)) else {
-            completeSelection("Размер окна не поддерживается")
+            completeSelection("This window size is unsupported")
             return
         }
         config.width = Int(width)
@@ -145,7 +145,7 @@ final class SharedWindowCapture: NSObject, SCContentSharingPickerObserver, SCStr
             guard selectionGeneration == generation else { return }
             stopCurrentStream()
             Diagnostics.capture.error("Could not start window capture: \((error as NSError).code, privacy: .public)")
-            completeSelection("Не удалось захватить окно. Выбери его снова")
+            completeSelection("Could not capture the window. Choose it again.")
         }
     }
 
@@ -181,7 +181,7 @@ final class SharedWindowCapture: NSObject, SCContentSharingPickerObserver, SCStr
     nonisolated func contentSharingPickerStartDidFailWithError(_ error: Error) {
         Task { @MainActor [weak self] in
             guard let self, self.isPreparing, !self.starting else { return }
-            self.completeSelection("Не удалось открыть список окон. Попробуй снова")
+            self.completeSelection("Could not open the window picker. Try again.")
         }
     }
 
@@ -191,7 +191,7 @@ final class SharedWindowCapture: NSObject, SCContentSharingPickerObserver, SCStr
             self.selectionGeneration &+= 1
             self.stream = nil
             self.output = nil
-            self.completeSelection("Доступ к окну завершён")
+            self.completeSelection("Window sharing ended")
         }
     }
 }

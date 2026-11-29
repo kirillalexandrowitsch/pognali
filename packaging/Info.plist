@@ -7,9 +7,9 @@
     <key>CFBundleIdentifier</key>
     <string>io.github.kirillalexandrowitsch.pognali</string>
     <key>CFBundleName</key>
-    <string>Погнали</string>
+    <string>Pognali</string>
     <key>CFBundleDisplayName</key>
-    <string>Погнали</string>
+    <string>Pognali</string>
     <key>CFBundleIconFile</key>
     <string>Pognali.icns</string>
     <key>CFBundlePackageType</key>
@@ -23,6 +23,6 @@
     <key>NSHighResolutionCapable</key>
     <true/>
     <key>NSScreenCaptureUsageDescription</key>
-    <string>Чтобы найти шахматную доску и распознавать ходы. Изображение обрабатывается на этом Mac.</string>
+    <string>Pognali captures the screen to find the chessboard and recognize moves. Images are processed on this Mac.</string>
 </dict>
 </plist>

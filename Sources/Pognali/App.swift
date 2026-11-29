@@ -12,7 +12,7 @@ final class PognaliDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let applicationItem = NSMenuItem()
         mainMenu.addItem(applicationItem)
         let applicationMenu = NSMenu()
-        applicationMenu.addItem(withTitle: "Завершить Погнали",
+        applicationMenu.addItem(withTitle: "Quit Pognali",
                                 action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         applicationItem.submenu = applicationMenu
         NSApp.mainMenu = mainMenu
@@ -70,7 +70,7 @@ final class PanelController {
         panel.appearance = NSAppearance(named: .aqua)
         panel.backgroundColor = .white
         panel.contentView = content
-        panel.title = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "Погнали"
+        panel.title = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "Pognali"
         panel.standardWindowButton(.zoomButton)?.isEnabled = false
         panel.dismissDisclosure = { [weak model] in
             guard let model, model.disclosure != nil else { return false }

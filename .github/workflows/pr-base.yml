@@ -23,7 +23,7 @@ jobs:
           TO: ${{ github.event.repository.default_branch }}
         run: |
           gh api --method PATCH "repos/$GITHUB_REPOSITORY/pulls/$PR" -f base="$TO" --silent
-          gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body "PR перенаправлен из $FROM в $TO, чтобы изменения попали в релиз. Если эта задача зависит от другого открытого PR, сначала влейте его и обновите рабочую ветку от $TO."
+          gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body "Moved this PR from $FROM to $TO so its changes can ship. If it depends on another open PR, merge that one first and rebase this branch onto $TO."
 
   rescue:
     if: github.event.action == 'closed' && github.event.pull_request.merged && github.event.pull_request.base.ref != github.event.repository.default_branch
@@ -37,12 +37,12 @@ jobs:
           FROM: ${{ github.event.pull_request.base.ref }}
           TO: ${{ github.event.repository.default_branch }}
         run: |
-          title="Перенести изменения из #$PR в $TO"
-          body="PR #$PR влили в $FROM. Чтобы выпустить изменения, перенесите их в $TO."
+          title="Bring the changes from #$PR into $TO"
+          body="PR #$PR was merged into $FROM. Bring the changes into $TO to include them in a release."
           url=$(gh pr list --repo "$GITHUB_REPOSITORY" --base "$TO" --head "$FROM" --json url --jq '.[0].url // ""')
           if [[ -z "$url" ]]; then
             if ! url=$(gh pr create --repo "$GITHUB_REPOSITORY" --base "$TO" --head "$FROM" --title "$title" --body "$body"); then
               url=$(gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "$body")
             fi
           fi
-          gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body "$body Подробности $url"
+          gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body "$body See $url for details."

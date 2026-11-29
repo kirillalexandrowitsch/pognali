@@ -1,42 +1,42 @@
-# Погнали
+# Pognali
 
-Локальный шахматный помощник для Apple Silicon и macOS 14 или новее. Белая панель на русском языке показывает ход Stockfish 19 и его продолжение. Чёрные квадраты или стрелка указывают, откуда и куда ходить.
+A local chess assistant for Apple Silicon and macOS 14 or later. The white panel shows the move Stockfish 19 recommends and its expected continuation. Black squares or an arrow mark the move on the board.
 
-## Первый запуск
+## Getting started
 
-1. Откройте **Pognali.app**. В локальной сборке он находится в папке **dist**.
-2. Если появится запрос доступа, нажмите **Выбрать окно**, укажите окно браузера в системном меню и подтвердите его. Доступ действует до завершения захвата. На macOS 14–15.1 используется системное разрешение на запись экрана.
-3. Откройте доску анализа, трансляцию или тренировку с ботом на Chess.com. Для этой версии поддерживаются зелёная доска и стандартные фигуры Neo. Доска должна быть полностью видна на встроенном или подключённом дисплее.
-4. Включите **Автоанализ**. Рекомендация обновляется для стороны, которая ходит, даже если партия уже началась.
+1. Open **Pognali.app**. A local build puts it in the **dist** directory.
+2. If prompted, click **Choose window**, select the browser window in the macOS picker, and confirm. Access lasts until capture ends. For macOS 14–15.1, use the system screen recording permission.
+3. Open a Chess.com analysis board, broadcast, or practice game against a bot. Use the green board and standard Neo pieces. Keep the entire board visible on a built-in or connected display.
+4. Turn on **Auto analysis**. The recommendation updates for the side to move, including when you start the assistant partway through a game.
 
-Панель отображается поверх других окон, в том числе в полноэкранных рабочих столах macOS. В настройках **Вид подсказки** переключает квадраты и стрелки на доске. По умолчанию выбраны квадраты. Здесь же можно изменить показ оценки и прозрачность панели, вручную обвести доску или снова включить автоматический поиск.
+The panel stays above other windows, including in full-screen Spaces. In Settings, use **Hint style** to switch between squares and arrows. Squares are the default. You can also show the evaluation, change the panel transparency, select the board area, or resume automatic detection.
 
-Кнопка **Уровень** выбирает штатную сложность Stockfish 19 от **Stockfish 0** до **Stockfish 20**. Движок подбирает ход на выбранном уровне, а приложение запоминает выбор и пересчитывает подсказку для открытой позиции при его смене. По умолчанию выбран **Stockfish 20**.
+The **Level** control selects a native Stockfish 19 skill level from **Stockfish 0** to **Stockfish 20**. The app remembers your choice and recalculates the hint for the current position when you change it. The default is **Stockfish 20**.
 
-При подключении в середине партии приложение читает фигуры и подсветку последнего хода. Если очередь не видна из позиции, приложение уточняет её по следующему распознанному ходу. При восстановлении по одному кадру неизвестные права на рокировку опускаются. Для позиции с точными правами и счётчиками можно вставить полную строку FEN из буфера обмена. Приложение сверит фигуры FEN с экраном перед анализом.
+When you start partway through a game, the app reads the pieces and the last-move highlights. If the side to move is unclear, the app waits for the next recognizable move. When recovering a position from one frame, the app omits unknown castling rights. To specify the exact rights and move counters, paste the full FEN string from your clipboard. The app checks that its pieces match the board before analyzing.
 
-При выборе окна через системное меню захватывается только это окно. Если разрешение на запись всего экрана уже действует для текущей сборки, приложение умеет автоматически искать доску на подключённых дисплеях. Локальная подпись меняется при обновлениях программы, поэтому пункт приложения может быть включён в системных настройках, хотя разрешение относится к предыдущей сборке.
+The system window picker captures the selected window. If the current build already has screen recording permission, the app can also find the board automatically on connected displays. The local signature changes when the app is updated, so an enabled entry in System Settings can still belong to an earlier build.
 
-Захват и обработка кадров выполняются на Mac. Stockfish входит в приложение и работает локально. Для подсказок используйте тренировки с ботами и другие режимы, где площадка разрешает помощь движка.
+Screen capture, image processing, and Stockfish run locally on your Mac. Use hints in bot practice and other modes where the platform permits engine assistance.
 
-## Сборка
+## Build
 
-Нужны Xcode или совместимые инструменты командной строки Xcode и Swift 5.10 или новее.
+Install Xcode or compatible Xcode Command Line Tools with Swift 5.10 or later.
 
     ./scripts/build-app.sh
     open dist/Pognali.app
 
-Скрипт загружает официальный Stockfish 19, проверяет SHA-256, оставляет срез arm64 и собирает пакет для Apple Silicon с бесплатной локальной подписью ad hoc. Лицензия Stockfish и ссылка на соответствующий исходный код находятся внутри пакета в **Contents/Resources/Stockfish**.
+The script downloads the official Stockfish 19 release, verifies its SHA-256 checksum, extracts the arm64 slice, and packages the app for Apple Silicon with an ad hoc signature. The app includes Stockfish's license and a link to the corresponding source in **Contents/Resources/Stockfish**.
 
-## Проверки
+## Tests
 
     swift test
     POGNALI_TEST_STOCKFISH="$PWD/dist/Pognali.app/Contents/Helpers/stockfish" swift test
 
-Первая команда проверяет геометрию доски, правила ходов и разбор ответа движка. Вторая также проверяет, что настоящий Stockfish начинает анализ новой позиции и отбрасывает результаты прерванного поиска.
+The first command tests board geometry, move rules, and parsing engine output. The second also confirms that Stockfish starts analysis for a new position and discards results from an interrupted search.
 
-В тестах распознавания используются снимки области доски анализа Chess.com с зелёной темой и фигурами Neo. Последовательность пропускает кадр между 1. e4 и 1… e5 и заканчивается той же позицией на перевёрнутой доске при другом масштабе. Браузер и учётная запись для прогона этих тестов не нужны.
+Recognition tests use crops of the Chess.com analysis board with the green theme and Neo pieces. The sequence skips a frame between 1. e4 and 1… e5 and ends with the same position on a flipped board at a different scale. These tests run without a browser or Chess.com account.
 
-Для локального профилирования можно записать сессию в Instruments и выбрать подсистему `io.github.kirillalexandrowitsch.pognali`, категорию `performance`. Отметки показывают длительность захвата, распознавания и время от первого наблюдения позиции до подсказки. В отметках используются только технические показатели.
+To profile locally, record a session in Instruments and select subsystem `io.github.kirillalexandrowitsch.pognali` and category `performance`. Signposts measure capture, recognition, and the time from the first detected position to the hint. They record timing and other technical measurements.
 
-Правила работы с ветками, pull request и релизами описаны в [CONTRIBUTING.md](CONTRIBUTING.md).
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the branch, pull request, and release workflow.

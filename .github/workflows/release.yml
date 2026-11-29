@@ -94,7 +94,7 @@ jobs:
               exit 0
             fi
           else
-            gh release create "$tag" --repo "$GITHUB_REPOSITORY" --draft --target "$(git rev-parse HEAD)" --title "Pognali $tag" --notes "Сборка релиза"
+            gh release create "$tag" --repo "$GITHUB_REPOSITORY" --draft --target "$(git rev-parse HEAD)" --title "Pognali $tag" --notes "Building the release"
           fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
 

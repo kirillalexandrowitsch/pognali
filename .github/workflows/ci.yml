@@ -23,6 +23,20 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Check repository language
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_BRANCH: ${{ github.head_ref }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          if [[ "$EVENT" == pull_request ]]; then
+            python3 scripts/check-language.py --pull-request
+          else
+            python3 scripts/check-language.py
+          fi
       - name: Check version and change notes
         if: github.event_name == 'pull_request'
         env:

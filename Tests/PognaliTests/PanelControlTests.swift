@@ -10,7 +10,7 @@ final class PanelControlTests: XCTestCase {
         let content = PanelView(model: model)
         let toggle = try XCTUnwrap(button("autoAnalysis", in: content))
 
-        XCTAssertEqual(model.statusTitle, "Найти доску")
+        XCTAssertEqual(model.statusTitle, "Find the board")
         XCTAssertFalse(model.canAnalyze)
         XCTAssertTrue(toggle.isEnabled)
         XCTAssertTrue(toggle.acceptsFirstMouse(for: nil))

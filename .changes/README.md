@@ -1,8 +1,8 @@
-# Заметки к релизу
+# Release notes
 
-Для каждого PR, меняющего приложение, добавьте файл `.changes/<ветка>.md`.
-Замените слеши в имени ветки дефисами. Например, для `fix/board-overlay`
-используйте `.changes/fix-board-overlay.md`.
+For each PR that changes the app, add a file at `.changes/<branch>.md`.
+Replace slashes in the branch name with hyphens. For example, use
+`.changes/fix-board-overlay.md` for `fix/board-overlay`.
 
 ```md
 ---
@@ -10,16 +10,17 @@ bump: patch
 section: Fixed
 ---
 
-Подсказка снова видна при переключении на полноэкранное окно.
+Board hints stay visible when you switch to a full-screen window.
 ```
 
-- `patch` для исправления, `minor` для новой возможности или изменения поведения,
-  `major` для несовместимого изменения после 1.0. До 1.0 несовместимые изменения
-  идут в `minor`. Можно указать точную версию выше текущей, например `1.0.0`.
-- `section` можно опустить. По умолчанию `patch` попадёт в `Fixed`, остальные
-  изменения в `Added`. Допустимы также `Changed`, `Deprecated`, `Removed` и `Security`.
-- Используйте одно предложение о том, что изменилось для пользователя. Повторите его
-  в заголовке и первой строке PR. Для нескольких строк журнала допустим список Markdown.
+- Use `patch` for a fix, `minor` for a feature or behavior change, and `major` for a
+  breaking change from 1.0 onward. Before 1.0, breaking changes use `minor`. You can
+  also specify an exact version above the current one, such as `1.0.0`.
+- `section` is optional. Patch notes default to `Fixed` and the rest to `Added`.
+  Other sections are `Changed`, `Deprecated`, `Removed`, and `Security`.
+- Write one sentence in English that describes the change from the user's point of
+  view. Use it as the PR title and in the first line of the description.
+  To add more than one changelog entry, use a Markdown bullet list.
 
-Для документации, CI, тестов и инструментов разработки заметка не нужна, если приложение
-не меняется. Слияние нескольких PR может дать один релиз с наибольшим повышением версии.
+PRs limited to documentation, CI, tests, or development tools can skip the note.
+Several merged PRs can ship together with the highest requested version bump.

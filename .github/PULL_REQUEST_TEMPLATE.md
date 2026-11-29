@@ -1,13 +1,13 @@
-<!-- Одно предложение о результате для пользователя. Оно совпадает с заголовком PR и заметкой .changes/. -->
+<!-- In English, describe the user outcome in one sentence. Use it for the PR title and the .changes/ note. -->
 
-**Релиз:** patch / minor / major / точная версия / нет
+**Release:** patch / minor / major / exact version / none
 
-<!-- Для изменения интерфейса добавьте два сравнимых снимка и снимок всего окна. Иначе напишите «Интерфейс без изменений». -->
+<!-- For a UI change, include comparable screenshots and a full-window screenshot. Otherwise write “No UI changes.” -->
 
-| До | После |
+| Before | After |
 | --- | --- |
-| ![До]() | ![После]() |
+| ![Before]() | ![After]() |
 
-![Всё окно]()
+![Full window]()
 
-<!-- Перед открытием выполните проверки из CONTRIBUTING.md. -->
+<!-- Run the checks in CONTRIBUTING.md before opening the PR. -->

@@ -149,7 +149,7 @@ final class AnalysisCoordinator {
         clearReading()
         scanUpdates?.yield(())
         if !model.permissionNeeded {
-            status("Найти доску", "", available: false)
+            status("Find the board", "", available: false)
         }
     }
 
@@ -164,7 +164,7 @@ final class AnalysisCoordinator {
         if selection != nil { return 240_000_000 }
         if sharedWindow.isPreparing {
             clearReading()
-            showCaptureStatus("Выбери окно браузера", "Подтверди окно в списке macOS")
+            showCaptureStatus("Choose a browser window", "Confirm the window in the macOS picker")
             return 240_000_000
         }
 
@@ -172,7 +172,7 @@ final class AnalysisCoordinator {
         if sharedWindow.hasSource {
             guard sharedFrame != nil else {
                 clearReading()
-                showCaptureStatus("Ждём окно браузера", "Оставь окно с доской открытым")
+                showCaptureStatus("Waiting for the browser window", "Keep the window with the board open")
                 return 330_000_000
             }
         } else if !CGPreflightScreenCaptureAccess() {
@@ -236,7 +236,7 @@ final class AnalysisCoordinator {
         } catch {
             if !Task.isCancelled, selection == nil, generation == captureGeneration {
                 clearReading()
-                status("Экран недоступен", "Проверяем подключение дисплея…", available: false)
+                status("Display unavailable", "Checking the display connection…", available: false)
             }
         }
         return region == nil ? 330_000_000 : 160_000_000
@@ -253,10 +253,10 @@ final class AnalysisCoordinator {
         if model.manualSelectionAvailable { model.manualSelectionAvailable = false }
         if !model.permissionNeeded { model.permissionNeeded = true }
         if #available(macOS 15.2, *) {
-            status("Нужен доступ к окну", sharedWindow.message ?? "Поделись окном с шахматной доской",
+            status("Window access required", sharedWindow.message ?? "Share the window with the chessboard",
                    available: false)
         } else {
-            status("Нужен доступ к экрану", "Разреши захват экрана в настройках macOS",
+            status("Screen access required", "Allow screen capture in macOS settings",
                    available: false)
         }
     }
@@ -265,7 +265,7 @@ final class AnalysisCoordinator {
         guard let reading, reading.sample.isFresh, isForeground(reading.window),
               let screen = NSScreen.forDisplay(reading.region.displayID) else {
             clearReading()
-            status("Найти доску", "", available: false)
+            status("Find the board", "", available: false)
             return
         }
         if sourceWindow?.identity != reading.window.identity || self.streamID != streamID ||
@@ -292,7 +292,7 @@ final class AnalysisCoordinator {
             candidateObservedAt = nil
             current = nil
             invalidateAnalysis()
-            status("Распознаём фигуры…", "Оставь доску полностью видимой", available: false)
+            status("Recognizing pieces…", "Keep the entire board visible", available: false)
             return
         }
         let turn = observed.turnHint
@@ -315,7 +315,7 @@ final class AnalysisCoordinator {
         }
         if repeatCount == 1 {
             if model.fenImportAvailable { model.fenImportAvailable = false }
-            status("Проверяем позицию…", "Обновляем доску после хода", available: false)
+            status("Checking the position…", "Updating the board after the move", available: false)
             return
         }
         if repeatCount > 2 { return }
@@ -324,7 +324,7 @@ final class AnalysisCoordinator {
             show(position)
         } else {
             if !model.fenImportAvailable { model.fenImportAvailable = true }
-            status("Уточняем, чей ход", "Подсказка появится после распознавания хода", available: false)
+            status("Determining whose turn it is", "A hint appears once a move is recognized", available: false)
         }
     }
 
@@ -351,17 +351,17 @@ final class AnalysisCoordinator {
         guard let current, let base = tracker.base, let sourceWindow else { return }
         if !model.analysisEnabled {
             if let engineError {
-                status("Stockfish недоступен", engineError, available: true)
+                status("Stockfish unavailable", engineError, available: true)
             } else {
-                status("Доска найдена", "Можно включить автоанализ", available: true)
+                status("Board found", "You can turn on auto analysis", available: true)
             }
             return
         }
         guard current.hasLegalMoves else {
-            status("Партия завершена", "Открой новую позицию", available: true)
+            status("Game over", "Open a new position", available: true)
             return
         }
-        status("Анализируем…", "Stockfish подбирает ход", available: true)
+        status("Analyzing…", "Stockfish is looking for a move", available: true)
         let id = UUID()
         let level = model.playLevel
         let observedAt = candidateObservedAt.flatMap { $0.duration(to: .now) < .seconds(2) ? $0 : nil } ?? .now
@@ -435,7 +435,7 @@ final class AnalysisCoordinator {
             }
             endHintInterval(shown: true)
         }
-        status(current.turn == .white ? "Ход белых" : "Ход чёрных", "", available: true)
+        status(current.turn == .white ? "White to move" : "Black to move", "", available: true)
         let hint = DisplayedHint(move: move.display, evaluation: evaluation, continuation: continuation)
         if model.hint != hint { model.hint = hint }
         bestMove = move
@@ -469,7 +469,7 @@ final class AnalysisCoordinator {
         engineError = message
         if model.analysisEnabled { model.analysisEnabled = false }
         invalidateAnalysis()
-        status("Stockfish недоступен", message, available: current != nil)
+        status("Stockfish unavailable", message, available: current != nil)
     }
 
     private func clearReading() {
@@ -527,14 +527,14 @@ final class AnalysisCoordinator {
               !sharedWindow.hasSource || latest != nil,
               let text = NSPasteboard.general.string(forType: .string),
               let position = Position(fen: text) else {
-            status("Позиция не добавлена", "Скопируй полную строку FEN и повтори", available: false)
+            status("Could not import position", "Copy the full FEN string and try again", available: false)
             return
         }
         let orientation = boardSession.orientation(observed)
         guard let matched = [orientation, orientation.opposite].first(where: {
             observed.position(bottom: $0) == position.board
         }) else {
-            status("FEN не совпадает с доской", "Скопируй FEN для видимой позиции", available: false)
+            status("FEN does not match the board", "Copy the FEN for the visible position", available: false)
             return
         }
         boardSession.importPosition(position, bottom: matched)

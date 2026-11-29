@@ -118,7 +118,7 @@ final class StockfishTests: XCTestCase {
         defer { engine.close() }
         let failed = expectation(description: "Both attempts timed out")
         engine.onError = { message in
-            XCTAssertTrue(message.contains("не ответил"))
+            XCTAssertTrue(message.contains("did not respond"))
             failed.fulfill()
         }
         engine.analyze(SearchRequest(id: UUID(), base: .initial, moves: []))

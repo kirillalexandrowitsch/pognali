@@ -1,15 +1,16 @@
-# Git flow Pognali
+# Pognali Git workflow
 
-- Для каждой задачи с изменениями в репозитории обнови `origin/main` и создай от
-  неё отдельную ветку `feat/<название>`, `fix/<название>`, `chore/<название>`
-  или `docs/<название>`. Если рабочая копия занята, используй отдельный worktree.
-- Один PR на задачу с базой `main`. Отправляй коммиты в рабочую ветку и открывай
-  PR на GitHub. Перед отправкой обнови ветку от `origin/main`, выполни проверки
-  и подтверди, что PR можно слить. Когда пользователь просит влить изменения,
-  используй squash после успешных проверок.
-- Для изменения приложения добавь заметку в `.changes/`. Одно предложение о
-  результате для пользователя используй в заметке, заголовке и первой строке PR.
-  Версию приложения и журнал обновляет Release. Для UI приложи снимки до, после и
-  целого окна по инструкции в [CONTRIBUTING.md](CONTRIBUTING.md).
-- После слияния изменения приложения проверь запуск Release и дай ссылку на
-  опубликованную версию. Подробности и команды в [CONTRIBUTING.md](CONTRIBUTING.md).
+- Use English throughout the repository, including branch names, commit subjects and bodies,
+  pull request titles and descriptions, changelog entries, documentation, and app text.
+- For every repository change, fetch `origin/main` and create a branch from it using
+  `feat/<slug>`, `fix/<slug>`, `chore/<slug>`, or `docs/<slug>`. If the checkout is in
+  use, create a separate worktree.
+- Open one pull request per task with `main` as the base. Before pushing, rebase onto
+  `origin/main` and run the checks. Confirm the pull request is mergeable after pushing.
+  When the user asks to merge, use squash once the checks pass.
+- Add a change note in `.changes/` for app changes. Use the same sentence about the user
+  outcome in the note, the PR title, and the first line of its description. Release updates
+  the app version and changelog. Include before and after screenshots and a full-window
+  screenshot for UI changes as described in [CONTRIBUTING.md](CONTRIBUTING.md).
+- After an app change is merged, check the Release workflow and link the published version.
+  See [CONTRIBUTING.md](CONTRIBUTING.md) for details and commands.

@@ -37,7 +37,7 @@ final class PanelDisclosureButton: PanelButton {
 
     func setExpanded(_ expanded: Bool, animated: Bool) {
         state = expanded ? .on : .off
-        setAccessibilityHelp(expanded ? "Свернуть настройки" : "Раскрыть настройки")
+        setAccessibilityHelp(expanded ? "Collapse settings" : "Expand settings")
         guard self.expanded != expanded else { return }
         let previousAngle = (chevron.presentation()?.value(forKeyPath: "transform.rotation.z") as? NSNumber)?
             .doubleValue ?? (self.expanded ? Double.pi : 0)

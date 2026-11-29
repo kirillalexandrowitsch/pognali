@@ -177,12 +177,12 @@ def release_notes(args):
     if current is None:
         if args.require_section:
             return 1
-        print("Список изменений находится в CHANGELOG.md.")
+        print("See CHANGELOG.md for the list of changes.")
         return
     older = [heading for heading in headings if heading.start() > current.start()]
     end = next((heading.start() for heading in older if heading[1] == args.since), len(changelog))
     body = changelog[current.end():end].strip()
-    print(body or "Список изменений находится в CHANGELOG.md.")
+    print(body or "See CHANGELOG.md for the list of changes.")
 
 
 def main():

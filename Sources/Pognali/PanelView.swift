@@ -130,18 +130,18 @@ final class PanelView: NSView {
         pinStack()
 
         analysisSwitch.identifier = NSUserInterfaceItemIdentifier("autoAnalysis")
-        analysisSwitch.setAccessibilityLabel("Автоанализ")
+        analysisSwitch.setAccessibilityLabel("Auto analysis")
         action(analysisSwitch, #selector(toggleAnalysis))
         levelButton.identifier = NSUserInterfaceItemIdentifier("playLevel")
         action(levelButton, #selector(toggleLevels))
         menuButton.identifier = NSUserInterfaceItemIdentifier("more")
-        menuButton.setAccessibilityLabel("Настройки")
+        menuButton.setAccessibilityLabel("Settings")
         action(menuButton, #selector(toggleMenu))
         menuButton.widthAnchor.constraint(equalToConstant: 30).isActive = true
         menuButton.heightAnchor.constraint(equalToConstant: 28).isActive = true
 
         let toolbar = row([label("♘", size: 23, weight: .medium),
-                           label("Автоанализ", size: 14, weight: .semibold),
+                           label("Auto analysis", size: 14, weight: .semibold),
                            analysisSwitch, spacer(), levelButton, menuButton], height: Self.toolbarHeight)
         addRow(toolbar, to: stack)
         addRow(separator(), to: stack)
@@ -162,9 +162,9 @@ final class PanelView: NSView {
         let score = vertical([evaluation, engine], spacing: 4, alignment: .trailing)
         let permissionTitle: String
         if #available(macOS 15.2, *) {
-            permissionTitle = "Выбрать окно"
+            permissionTitle = "Choose window"
         } else {
-            permissionTitle = "Разрешить"
+            permissionTitle = "Allow"
         }
         configureButton(permission, title: permissionTitle, selector: #selector(allowCapture))
         permission.primary = true
@@ -183,38 +183,38 @@ final class PanelView: NSView {
         continuation.maximumNumberOfLines = 2
         let continuationDivider = separator()
         continuationDivider.widthAnchor.constraint(equalToConstant: Self.width - 30).isActive = true
-        let line = vertical([label("Продолжение", size: 13, weight: .semibold), continuation,
+        let line = vertical([label("Continuation", size: 13, weight: .semibold), continuation,
                              continuationDivider], spacing: 6)
         self.line = line
         addRow(line, to: settings, inset: 30)
 
         hintStyle.identifier = NSUserInterfaceItemIdentifier("boardHintStyle")
         hintStyle.segmentCount = 2
-        hintStyle.setLabel("Квадраты", forSegment: 0)
-        hintStyle.setLabel("Стрелки", forSegment: 1)
+        hintStyle.setLabel("Squares", forSegment: 0)
+        hintStyle.setLabel("Arrows", forSegment: 1)
         hintStyle.trackingMode = .selectOne
-        hintStyle.setAccessibilityLabel("Вид подсказки")
+        hintStyle.setAccessibilityLabel("Hint style")
         action(hintStyle, #selector(changeHintStyle))
-        addRow(row([label("Вид подсказки"), spacer(), hintStyle], height: 24, inset: 0),
+        addRow(row([label("Hint style"), spacer(), hintStyle], height: 24, inset: 0),
                to: settings, inset: 30)
 
-        showEvaluation.setAccessibilityLabel("Показывать оценку")
+        showEvaluation.setAccessibilityLabel("Show evaluation")
         action(showEvaluation, #selector(toggleEvaluation))
-        addRow(row([label("Показывать оценку"), spacer(), showEvaluation], height: 24, inset: 0),
+        addRow(row([label("Show evaluation"), spacer(), showEvaluation], height: 24, inset: 0),
                to: settings, inset: 30)
 
         transparency.minValue = 0
         transparency.maxValue = 0.45
         transparency.isContinuous = true
-        transparency.setAccessibilityLabel("Прозрачность панели")
+        transparency.setAccessibilityLabel("Panel transparency")
         action(transparency, #selector(changeTransparency))
         transparency.widthAnchor.constraint(equalToConstant: 108).isActive = true
-        addRow(row([label("Прозрачность панели"), spacer(), transparency], height: 24, inset: 0),
+        addRow(row([label("Panel transparency"), spacer(), transparency], height: 24, inset: 0),
                to: settings, inset: 30)
 
-        configureButton(fen, title: "Вставить позицию FEN", symbol: "clipboard", selector: #selector(pastePosition))
-        configureButton(manual, title: "Выбрать область вручную", symbol: "viewfinder", selector: #selector(selectBoard))
-        configureButton(automatic, title: "Включить поиск доски", symbol: "magnifyingglass", selector: #selector(useAutomatic))
+        configureButton(fen, title: "Paste FEN position", symbol: "clipboard", selector: #selector(pastePosition))
+        configureButton(manual, title: "Select board area", symbol: "viewfinder", selector: #selector(selectBoard))
+        configureButton(automatic, title: "Detect board automatically", symbol: "magnifyingglass", selector: #selector(useAutomatic))
         let actionsDivider = separator()
         let advanced = vertical([actionsDivider, fen, manual, automatic], spacing: 5)
         for view in advanced.arrangedSubviews {
@@ -229,7 +229,7 @@ final class PanelView: NSView {
         levelPicker.spacing = 9
         levelPicker.edgeInsets = NSEdgeInsets(top: 12, left: 15, bottom: 14, right: 15)
         let width = Self.width - 30
-        addRow(label("Уровень игры", size: 14, weight: .semibold), to: levelPicker, inset: 30)
+        addRow(label("Skill level", size: 14, weight: .semibold), to: levelPicker, inset: 30)
 
         let columns = 3
         let rows = stride(from: 0, to: levelOptions.count, by: columns).map { start in
@@ -244,7 +244,7 @@ final class PanelView: NSView {
             grid.column(at: column).width = (width - 2 * grid.columnSpacing) / CGFloat(columns)
         }
         for row in 0..<grid.numberOfRows { grid.row(at: row).height = 33 }
-        grid.setAccessibilityLabel("Уровни Stockfish")
+        grid.setAccessibilityLabel("Stockfish skill levels")
         addRow(grid, to: levelPicker, inset: 30)
         for option in levelOptions { action(option, #selector(selectLevel(_:))) }
         addRow(levelPicker, to: stack)

@@ -1,5 +1,5 @@
-# История изменений Pognali
+# Pognali changelog
 
-Версии по 0.1.19 включительно записаны в истории Git.
+See the Git history for versions up to and including 0.1.19.
 
 ## [Unreleased]
