@@ -47,7 +47,7 @@ final class BoardArrowPanel: BoardHintPanel {
             else if direction.dy == 0 { center = point.y }
             else { return width }
             // Keep both edges of an axis-aligned section on physical pixels.
-            return center - ((center - width) * scale).rounded(.down) / scale
+            return center - ((center - width) * scale).rounded() / scale
         }
 
         func side(_ point: NSPoint, along direction: CGVector, by distance: CGFloat) -> NSPoint {
@@ -56,11 +56,15 @@ final class BoardArrowPanel: BoardHintPanel {
 
         let first = direction(from: start, to: corner ?? end)
         let last = direction(from: corner ?? start, to: end)
-        let firstWidth = halfWidth(cellSize * 0.09, at: start, along: first)
-        let lastWidth = halfWidth(cellSize * 0.09, at: end, along: last)
-        let headWidth = halfWidth(cellSize * 0.22, at: end, along: last)
-        let tail = NSPoint(x: start.x + first.dx * cellSize * 0.18, y: start.y + first.dy * cellSize * 0.18)
-        let neck = NSPoint(x: end.x - last.dx * cellSize * 0.31, y: end.y - last.dy * cellSize * 0.31)
+        let shaftHalfWidth = cellSize * 0.11
+        let firstWidth = halfWidth(shaftHalfWidth, at: start, along: first)
+        let lastWidth = halfWidth(shaftHalfWidth, at: end, along: last)
+        let headWidth = halfWidth(cellSize * 0.26, at: end, along: last)
+        // Start near the edge of the origin square so the shaft clears the piece.
+        let tailOffset = cellSize * 0.36
+        let headLength = cellSize * 0.36
+        let tail = NSPoint(x: start.x + first.dx * tailOffset, y: start.y + first.dy * tailOffset)
+        let neck = NSPoint(x: end.x - last.dx * headLength, y: end.y - last.dy * headLength)
         let path = NSBezierPath()
         path.move(to: side(tail, along: first, by: firstWidth))
         if let corner {
