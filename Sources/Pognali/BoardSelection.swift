@@ -52,6 +52,7 @@ final class BoardSelection {
                                 width: 350, height: 153)
         controls.autoresizingMask = [.minXMargin, .minYMargin]
         canvas.addSubview(controls)
+        window.excludeFromScreenCapture()
     }
 
     func show() {
@@ -99,7 +100,7 @@ private final class SelectionHostingView: NSHostingView<SelectionControls> {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
-private final class SelectionWindow: NSPanel {
+private final class SelectionWindow: CaptureProtectedPanel {
     var cancelSelection: () -> Void = {}
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }

@@ -89,7 +89,7 @@ final class BoardOverlay {
     }
 }
 
-class BoardHintPanel: NSPanel {
+class BoardHintPanel: CaptureProtectedPanel {
     static let hintColor = NSColor.black
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
@@ -106,6 +106,7 @@ class BoardHintPanel: NSPanel {
         isReleasedWhenClosed = false
         animationBehavior = .none
         contentView = canvas
+        excludeFromScreenCapture()
     }
 
     func reveal() {
