@@ -99,35 +99,45 @@ final class BoardOverlayTests: XCTestCase {
 
     @MainActor
     func testArrowShaftHasEvenPixelAlignedEdgesAndTipAtDestination() throws {
+        let move = try XCTUnwrap(Move(uci: "e2e3"))
         let start = NSPoint(x: 32.25, y: 32.25)
         let end = NSPoint(x: start.x, y: 96)
-        let path = try XCTUnwrap(BoardArrowPanel.path(from: start, to: end, cellSize: 64, scale: 2))
+        let path = try XCTUnwrap(BoardArrowPanel.path(for: move, from: start, to: end, cellSize: 64, scale: 2))
         XCTAssertEqual(path.bounds.maxY, end.y)
         XCTAssertEqual(path.bounds.midX, start.x)
-        XCTAssertTrue(path.contains(NSPoint(x: 28.75, y: 60)))
-        XCTAssertTrue(path.contains(NSPoint(x: 35.75, y: 60)))
-        XCTAssertFalse(path.contains(NSPoint(x: 28.25, y: 60)))
-        XCTAssertFalse(path.contains(NSPoint(x: 36.25, y: 60)))
+        XCTAssertFalse(path.contains(start))
+        XCTAssertTrue(path.contains(NSPoint(x: 26.25, y: 60)))
+        XCTAssertTrue(path.contains(NSPoint(x: 38.25, y: 60)))
+        XCTAssertFalse(path.contains(NSPoint(x: 25.75, y: 60)))
+        XCTAssertFalse(path.contains(NSPoint(x: 38.75, y: 60)))
     }
 
     @MainActor
-    func testArrowFollowsTheStraightLineBetweenKnightMoveCentersOnEitherSide() throws {
-        let move = try XCTUnwrap(Move(uci: "g1f3"))
-        let board = NSRect(x: 0, y: 0, width: 640, height: 640)
-        for bottom in [Side.white, .black] {
-            let frames = BoardOverlay.frames(for: move, bottom: bottom, boardInBacking: board)
-            let start = NSPoint(x: frames.origin.midX, y: frames.origin.midY)
-            let end = NSPoint(x: frames.destination.midX, y: frames.destination.midY)
-            let path = try XCTUnwrap(BoardArrowPanel.path(from: start, to: end, cellSize: 80, scale: 1))
-            let midpoint = NSPoint(x: (start.x + end.x) / 2, y: (start.y + end.y) / 2)
-            XCTAssertTrue(path.contains(midpoint))
-            XCTAssertFalse(path.contains(NSPoint(x: start.x, y: midpoint.y)))
-            XCTAssertEqual(bottom == .white ? path.bounds.maxY : path.bounds.minY, end.y)
+    func testKnightArrowTurnsAfterItsLongerLegInBothBoardOrientations() throws {
+        let board = NSRect(x: 0, y: 0, width: 640, height: 672)
+        for uci in ["g1f3", "b1d2"] {
+            let move = try XCTUnwrap(Move(uci: Substring(uci)))
+            for bottom in [Side.white, .black] {
+                let frames = BoardOverlay.frames(for: move, bottom: bottom, boardInBacking: board)
+                let start = NSPoint(x: frames.origin.midX, y: frames.origin.midY)
+                let end = NSPoint(x: frames.destination.midX, y: frames.destination.midY)
+                let corner = uci == "g1f3" ? NSPoint(x: start.x, y: end.y) : NSPoint(x: end.x, y: start.y)
+                let path = try XCTUnwrap(BoardArrowPanel.path(for: move, from: start, to: end, cellSize: 80, scale: 1))
+                XCTAssertTrue(path.contains(corner))
+                XCTAssertTrue(path.contains(NSPoint(x: (start.x + corner.x) / 2, y: (start.y + corner.y) / 2)))
+                XCTAssertTrue(path.contains(NSPoint(x: (end.x + corner.x) / 2, y: (end.y + corner.y) / 2)))
+                XCTAssertFalse(path.contains(NSPoint(x: (start.x + end.x) / 2, y: (start.y + end.y) / 2)))
+                if uci == "g1f3" {
+                    XCTAssertEqual(bottom == .white ? path.bounds.minX : path.bounds.maxX, end.x)
+                } else {
+                    XCTAssertEqual(bottom == .white ? path.bounds.maxY : path.bounds.minY, end.y)
+                }
+            }
         }
     }
 
     @MainActor
-    func testSwitchingStyleReplacesVisiblePanelsAndRendersABlackArrow() throws {
+    func testSwitchingStyleReplacesVisiblePanelsAndRendersATranslucentOrangeArrow() throws {
         let application = NSApplication.shared
         let displayID = try XCTUnwrap(NSScreen.main?.displayID)
         let region = ScreenRegion(displayID: displayID, normalized: CGRect(x: 0.3, y: 0.3, width: 0.4, height: 0.4))
@@ -151,8 +161,12 @@ final class BoardOverlayTests: XCTestCase {
         let bitmap = try XCTUnwrap(canvas.bitmapImageRepForCachingDisplay(in: canvas.bounds))
         canvas.cacheDisplay(in: canvas.bounds, to: bitmap)
         let shaft = try XCTUnwrap(bitmap.colorAt(x: bitmap.pixelsWide / 2, y: bitmap.pixelsHigh / 2)?
-            .usingColorSpace(.deviceRGB))
-        XCTAssertEqual(shaft, NSColor.black.usingColorSpace(.deviceRGB))
+            .usingColorSpace(.sRGB))
+        // AppKit converts the fill through the window's backing color space.
+        XCTAssertTrue((0.02...0.12).contains(shaft.hueComponent))
+        XCTAssertGreaterThan(shaft.saturationComponent, 0.45)
+        XCTAssertEqual(shaft.alphaComponent, 0.72, accuracy: 0.01)
+        XCTAssertEqual(bitmap.colorAt(x: 0, y: 0)?.alphaComponent, 0)
 
         overlay.show(move, bottom: .white, region: region, style: .squares)
         XCTAssertFalse(arrow.isVisible)
