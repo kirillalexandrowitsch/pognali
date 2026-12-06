@@ -98,18 +98,19 @@ final class BoardOverlayTests: XCTestCase {
     }
 
     @MainActor
-    func testArrowShaftHasEvenPixelAlignedEdgesAndTipAtDestination() throws {
+    func testArrowShaftClearsTheOriginAndHasEvenPixelAlignedEdges() throws {
         let move = try XCTUnwrap(Move(uci: "e2e3"))
         let start = NSPoint(x: 32.25, y: 32.25)
         let end = NSPoint(x: start.x, y: 96)
         let path = try XCTUnwrap(BoardArrowPanel.path(for: move, from: start, to: end, cellSize: 64, scale: 2))
         XCTAssertEqual(path.bounds.maxY, end.y)
         XCTAssertEqual(path.bounds.midX, start.x)
-        XCTAssertFalse(path.contains(start))
-        XCTAssertTrue(path.contains(NSPoint(x: 26.25, y: 60)))
-        XCTAssertTrue(path.contains(NSPoint(x: 38.25, y: 60)))
-        XCTAssertFalse(path.contains(NSPoint(x: 25.75, y: 60)))
-        XCTAssertFalse(path.contains(NSPoint(x: 38.75, y: 60)))
+        XCTAssertEqual(path.bounds.minY, 55.29, accuracy: 0.001)
+        XCTAssertFalse(path.contains(NSPoint(x: start.x, y: 54)))
+        XCTAssertTrue(path.contains(NSPoint(x: 25.25, y: 60)))
+        XCTAssertTrue(path.contains(NSPoint(x: 39.25, y: 60)))
+        XCTAssertFalse(path.contains(NSPoint(x: 24.75, y: 60)))
+        XCTAssertFalse(path.contains(NSPoint(x: 39.75, y: 60)))
     }
 
     @MainActor
