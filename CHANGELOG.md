@@ -4,6 +4,12 @@ See the Git history for versions up to and including 0.1.19.
 
 ## [Unreleased]
 
+## [0.4.1] — 2026-12-06
+
+### Fixed
+
+- Move hint arrows leave more room around the starting piece and are easier to see.
+
 ## [0.4.0] — 2026-12-06
 
 ### Changed
