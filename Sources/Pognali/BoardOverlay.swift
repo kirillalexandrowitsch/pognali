@@ -58,7 +58,7 @@ final class BoardOverlay {
         case .arrows:
             origin.hide()
             destination.hide()
-            arrow.show(from: originRect, to: destinationRect, scale: scale)
+            arrow.show(move, from: originRect, to: destinationRect, scale: scale)
         }
         lastPresentation = presentation
     }

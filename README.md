@@ -1,6 +1,6 @@
 # Pognali
 
-A local chess assistant for Apple Silicon and macOS 14 or later. The white panel shows the move Stockfish 19 recommends and its expected continuation. Black squares or an arrow mark the move on the board.
+A local chess assistant for Apple Silicon and macOS 14 or later. The white panel shows the move Stockfish 19 recommends and its expected continuation. Black squares or a translucent orange arrow mark the move on the board.
 
 ## Getting started
 
