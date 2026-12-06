@@ -4,6 +4,12 @@ See the Git history for versions up to and including 0.1.19.
 
 ## [Unreleased]
 
+## [0.4.0] — 2026-12-06
+
+### Changed
+
+- Move hints use translucent orange arrows that fade in and turn at a right angle for knight moves.
+
 ## [0.3.1] — 2026-12-06
 
 ### Fixed
