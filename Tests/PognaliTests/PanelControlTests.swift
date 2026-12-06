@@ -49,11 +49,23 @@ final class PanelControlTests: XCTestCase {
     }
 
     @MainActor
-    func testCaptureMaskCoversTheWindowFrameWhenSettingsResizeIt() async throws {
+    func testCaptureProtectionCoversTheWindowFrameWhenSettingsResizeIt() async throws {
         _ = NSApplication.shared
         let model = PanelModel()
         let controller = PanelController(model: model)
         let panel = controller.panel
+        if #available(macOS 27, *) {
+            XCTAssertEqual(panel.sharingType, .none)
+            XCTAssertTrue(panel.isOpaque)
+            XCTAssertEqual(panel.backgroundColor, .white)
+            let initialHeight = panel.frame.height
+            model.disclosure = .settings
+            await afterQueuedRedraw()
+            XCTAssertGreaterThan(panel.frame.height, initialHeight)
+            XCTAssertEqual(panel.sharingType, .none)
+            XCTAssertTrue(panel.isOpaque)
+            return
+        }
         var frameView = try XCTUnwrap(panel.contentView)
         while let parent = frameView.superview {
             frameView = parent

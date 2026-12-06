@@ -5,6 +5,12 @@ class CaptureProtectedPanel: NSPanel {
     private var captureMask: WindowCaptureMask?
 
     func excludeFromScreenCapture() {
+        if #available(macOS 27, *) {
+            // On macOS 27 the window server excludes the window as a whole,
+            // so the panel can keep drawing normally while a stream is active.
+            sharingType = .none
+            return
+        }
         guard let contentView,
               let mask = WindowCaptureMask(contentView: contentView, backgroundColor: backgroundColor) else { return }
         // The visible background now belongs to the masked frame instead of the window.
