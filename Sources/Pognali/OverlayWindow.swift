@@ -8,7 +8,7 @@ extension NSWindow {
     }
 }
 
-final class AssistantPanel: NSPanel {
+final class AssistantPanel: CaptureProtectedPanel {
     var dismissDisclosure: () -> Bool = { false }
     private var layoutSize: NSSize?
 

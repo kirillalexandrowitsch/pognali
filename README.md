@@ -11,6 +11,8 @@ A local chess assistant for Apple Silicon and macOS 14 or later. The white panel
 
 The panel stays above other windows, including in full-screen Spaces. In Settings, use **Hint style** to switch between squares and arrows. Squares are the default. You can also show the evaluation, change the panel transparency, select the board area, or resume automatic detection.
 
+Pognali keeps its panel, board hints, and board area selector visible on your display while hiding them from macOS screenshots and screen recordings. Capture behavior can vary with the macOS version and recording software.
+
 The **Level** control selects a native Stockfish 19 skill level from **Stockfish 0** to **Stockfish 20**. The app remembers your choice and recalculates the hint for the current position when you change it. The default is **Stockfish 20**.
 
 When you start partway through a game, the app reads the pieces and the last-move highlights. If the side to move is unclear, the app waits for the next recognizable move. When recovering a position from one frame, the app omits unknown castling rights. To specify the exact rights and move counters, paste the full FEN string from your clipboard. The app checks that its pieces match the board before analyzing.

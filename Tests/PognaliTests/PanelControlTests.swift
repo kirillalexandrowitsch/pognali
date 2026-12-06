@@ -1,4 +1,5 @@
 import AppKit
+import AVFoundation
 @testable import Pognali
 import XCTest
 
@@ -45,6 +46,33 @@ final class PanelControlTests: XCTestCase {
         XCTAssertNil(model.disclosure)
         await afterQueuedRedraw()
         XCTAssertEqual(panel.frame.height, collapsedHeight, accuracy: 1)
+    }
+
+    @MainActor
+    func testCaptureMaskCoversTheWindowFrameWhenSettingsResizeIt() async throws {
+        _ = NSApplication.shared
+        let model = PanelModel()
+        let controller = PanelController(model: model)
+        let panel = controller.panel
+        var frameView = try XCTUnwrap(panel.contentView)
+        while let parent = frameView.superview {
+            frameView = parent
+        }
+        let mask = try XCTUnwrap(frameView.layer?.mask as? AVSampleBufferDisplayLayer)
+        XCTAssertTrue(mask.preventsCapture)
+        XCTAssertEqual(mask.frame.size, panel.frame.size)
+        let initialHeight = mask.frame.height
+
+        model.disclosure = .settings
+        await afterQueuedRedraw()
+        let expandedHeight = mask.frame.height
+        XCTAssertGreaterThan(expandedHeight, initialHeight)
+        XCTAssertEqual(mask.frame.size, panel.frame.size)
+
+        model.disclosure = nil
+        await afterQueuedRedraw()
+        XCTAssertLessThan(mask.frame.height, expandedHeight)
+        XCTAssertEqual(mask.frame.size, panel.frame.size)
     }
 
     @MainActor

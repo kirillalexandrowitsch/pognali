@@ -72,6 +72,7 @@ final class PanelController {
         panel.contentView = content
         panel.title = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "Pognali"
         panel.standardWindowButton(.zoomButton)?.isEnabled = false
+        panel.excludeFromScreenCapture()
         panel.dismissDisclosure = { [weak model] in
             guard let model, model.disclosure != nil else { return false }
             model.disclosure = nil
