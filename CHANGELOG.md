@@ -4,6 +4,12 @@ See the Git history for versions up to and including 0.1.19.
 
 ## [Unreleased]
 
+## [0.3.0] — 2026-12-06
+
+### Added
+
+- Pognali stays visible on your Mac and hidden in macOS screenshots and screen recordings.
+
 ## [0.2.1] — 2026-11-29
 
 ### Fixed
