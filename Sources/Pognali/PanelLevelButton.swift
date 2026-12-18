@@ -1,9 +1,6 @@
 import AppKit
 
 final class PanelLevelButton: PanelButton {
-    private let caption = NSAttributedString(string: "Level", attributes: [
-        .font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.secondaryLabelColor
-    ])
     private var levelTitle = NSAttributedString(string: "")
     private var expanded = false
 
@@ -15,7 +12,7 @@ final class PanelLevelButton: PanelButton {
 
     required init?(coder: NSCoder) { nil }
 
-    override var intrinsicContentSize: NSSize { NSSize(width: 104, height: 34) }
+    override var intrinsicContentSize: NSSize { NSSize(width: 117, height: 30) }
 
     func update(level: PlayLevel, expanded: Bool) {
         guard title != level.title || self.expanded != expanded else { return }
@@ -25,7 +22,7 @@ final class PanelLevelButton: PanelButton {
         setAccessibilityLabel("Skill level, \(title)")
         setAccessibilityHelp(expanded ? "Collapse the skill level list" : "Expand the skill level list")
         levelTitle = NSAttributedString(string: title, attributes: [
-            .font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .semibold),
+            .font: NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .semibold),
             .foregroundColor: NSColor.black
         ])
         needsDisplay = true
@@ -33,7 +30,7 @@ final class PanelLevelButton: PanelButton {
 
     override func draw(_ dirtyRect: NSRect) {
         let shape = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 8, yRadius: 8)
-        let shade: CGFloat = isHighlighted ? 0.88 : (hovered || expanded) ? 0.92 : 0.96
+        let shade: CGFloat = isHighlighted ? 0.88 : (hovered || expanded) ? 0.89 : 0.92
         NSColor(white: shade, alpha: 1).setFill()
         shape.fill()
         if expanded {
@@ -42,8 +39,7 @@ final class PanelLevelButton: PanelButton {
             shape.stroke()
         }
 
-        caption.draw(at: NSPoint(x: 10, y: bounds.midY - caption.size().height))
-        levelTitle.draw(at: NSPoint(x: 10, y: bounds.midY))
+        levelTitle.draw(at: NSPoint(x: 10, y: bounds.midY - levelTitle.size().height / 2))
         drawIcon(expanded ? "chevron.up" : "chevron.down", size: 9,
                  center: NSPoint(x: bounds.maxX - 13, y: bounds.midY), color: .black)
     }
@@ -89,7 +85,7 @@ final class PanelLevelOption: PanelButton {
     }
 }
 
-private extension PanelButton {
+extension PanelButton {
     func drawIcon(_ name: String, size: CGFloat, center: NSPoint, color: NSColor) {
         let configuration = NSImage.SymbolConfiguration(pointSize: size, weight: .medium)
             .applying(.init(paletteColors: [color]))

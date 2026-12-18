@@ -59,7 +59,7 @@ final class PanelController {
     init(model: PanelModel) {
         self.model = model
         content = PanelView(model: model)
-        let panel = AssistantPanel(contentRect: NSRect(x: 0, y: 0, width: PanelView.width, height: 114),
+        let panel = AssistantPanel(contentRect: NSRect(x: 0, y: 0, width: PanelView.width, height: content.collapsedHeight),
                                    styleMask: [.titled, .closable, .miniaturizable, .nonactivatingPanel],
                                    backing: .buffered, defer: false)
         self.panel = panel
@@ -125,7 +125,7 @@ final class PanelController {
         let animate = disclosure != lastDisclosure && panel.isVisible &&
             !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         let closing = animate && disclosure == nil
-        content.update(keepDisclosureVisible: closing ? lastDisclosure : nil, animateDisclosure: animate)
+        content.update(keepDisclosureVisible: closing ? lastDisclosure : nil)
         lastDisclosure = disclosure
         let height = closing ? content.collapsedHeight : content.contentHeight
         guard height > 0 else { return }

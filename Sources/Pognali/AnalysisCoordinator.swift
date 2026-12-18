@@ -320,6 +320,7 @@ final class AnalysisCoordinator {
         }
         if repeatCount > 2 { return }
 
+        if newGame { model.evaluation = nil }
         if let position = boardSession.resolve(observed) {
             show(position)
         } else {
@@ -375,7 +376,7 @@ final class AnalysisCoordinator {
 
     private func analysisToggled(_ enabled: Bool) {
         guard enabled == model.analysisEnabled else { return }
-        if enabled { engineError = nil }
+        if enabled { engineError = nil } else { model.evaluation = nil }
         invalidateAnalysis()
         refresh()
     }
@@ -391,14 +392,14 @@ final class AnalysisCoordinator {
               result.depth >= bestDepth, (result.depth >= 8 || bestMove != nil),
               current.playing(move) != nil else { return }
         bestDepth = result.depth
-        present(move, evaluation: result.score?.display(for: current.turn),
+        present(move, evaluation: result.score,
                 continuation: continuation(result.line, from: current))
     }
 
     private func finished(_ id: UUID, _ move: Move?, _ result: EngineOutput?) {
         guard let current = searchPosition(id),
               let move, current.playing(move) != nil, bestMove != move else { return }
-        present(move, evaluation: result?.score?.display(for: current.turn),
+        present(move, evaluation: result?.score,
                 continuation: continuation(result?.line ?? [move], from: current))
     }
 
@@ -423,7 +424,7 @@ final class AnalysisCoordinator {
         return search.position
     }
 
-    private func present(_ move: Move, evaluation: String?, continuation: String) {
+    private func present(_ move: Move, evaluation: EngineOutput.Score?, continuation: String) {
         guard model.analysisEnabled, let current, boardSession.bottom != nil, let region, let sourceWindow,
               isForeground(sourceWindow) else { return }
         if bestMove == nil {
@@ -436,7 +437,11 @@ final class AnalysisCoordinator {
             endHintInterval(shown: true)
         }
         status(current.turn == .white ? "White to move" : "Black to move", "", available: true)
-        let hint = DisplayedHint(move: move.display, evaluation: evaluation, continuation: continuation)
+        if let evaluation {
+            let score = PositionEvaluation(evaluation, turn: current.turn)
+            if model.evaluation != score { model.evaluation = score }
+        }
+        let hint = DisplayedHint(move: move.display, continuation: continuation)
         if model.hint != hint { model.hint = hint }
         bestMove = move
         showCurrentOverlay()
@@ -473,6 +478,7 @@ final class AnalysisCoordinator {
     }
 
     private func clearReading() {
+        if model.evaluation != nil { model.evaluation = nil }
         region = nil
         sourceWindow = nil
         lastObserved = nil
@@ -537,6 +543,7 @@ final class AnalysisCoordinator {
             status("FEN does not match the board", "Copy the FEN for the visible position", available: false)
             return
         }
+        if current != position { model.evaluation = nil }
         boardSession.importPosition(position, bottom: matched)
         model.disclosure = nil
         show(position)
