@@ -132,7 +132,7 @@ final class PanelView: NSView {
         settings.edgeInsets = NSEdgeInsets(top: 12, left: 15, bottom: 13, right: 15)
         pinStack()
 
-        analysisSwitch.onColor = .systemBlue
+        analysisSwitch.onColor = NSColor(srgbRed: 32 / 255, green: 35 / 255, blue: 42 / 255, alpha: 1)
         analysisSwitch.identifier = NSUserInterfaceItemIdentifier("autoAnalysis")
         analysisSwitch.setAccessibilityLabel("Auto analysis")
         action(analysisSwitch, #selector(toggleAnalysis))
