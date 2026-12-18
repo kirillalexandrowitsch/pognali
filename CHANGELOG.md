@@ -4,6 +4,12 @@ See the Git history for versions up to and including 0.1.19.
 
 ## [Unreleased]
 
+## [0.5.0] — 2026-12-18
+
+### Added
+
+- The evaluation bar stays visible between moves and shows which side has the advantage.
+
 ## [0.4.1] — 2026-12-06
 
 ### Fixed
