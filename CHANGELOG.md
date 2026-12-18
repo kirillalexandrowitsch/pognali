@@ -4,6 +4,12 @@ See the Git history for versions up to and including 0.1.19.
 
 ## [Unreleased]
 
+## [0.5.1] — 2026-12-18
+
+### Changed
+
+- The Auto analysis switch turns graphite black when enabled.
+
 ## [0.5.0] — 2026-12-18
 
 ### Added
