@@ -35,7 +35,7 @@ final class PanelView: NSView {
 
     init(model: PanelModel) {
         self.model = model
-        super.init(frame: NSRect(x: 0, y: 0, width: Self.width, height: 114))
+        super.init(frame: NSRect(x: 0, y: 0, width: Self.width, height: Self.baseHeight))
         wantsLayer = true
         layer?.backgroundColor = NSColor.white.cgColor
         configure()
@@ -67,7 +67,11 @@ final class PanelView: NSView {
         if height > 0 { fittingHeight = height }
         return height
     }
-    var collapsedHeight: CGFloat { Self.toolbarHeight + Self.dividerHeight + (evaluation.isHidden ? 0 : EvaluationView.height) + Self.resultHeight }
+    private static let baseHeight = toolbarHeight + dividerHeight + resultHeight
+
+    var collapsedHeight: CGFloat {
+        Self.baseHeight + (evaluation.isHidden ? 0 : EvaluationView.height)
+    }
 
     func update(keepDisclosureVisible: PanelModel.Disclosure? = nil) {
         let hint = model.hint

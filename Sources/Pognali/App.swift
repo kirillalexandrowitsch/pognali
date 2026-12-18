@@ -59,7 +59,7 @@ final class PanelController {
     init(model: PanelModel) {
         self.model = model
         content = PanelView(model: model)
-        let panel = AssistantPanel(contentRect: NSRect(x: 0, y: 0, width: PanelView.width, height: 114),
+        let panel = AssistantPanel(contentRect: NSRect(x: 0, y: 0, width: PanelView.width, height: content.collapsedHeight),
                                    styleMask: [.titled, .closable, .miniaturizable, .nonactivatingPanel],
                                    backing: .buffered, defer: false)
         self.panel = panel
