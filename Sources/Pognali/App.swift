@@ -125,7 +125,7 @@ final class PanelController {
         let animate = disclosure != lastDisclosure && panel.isVisible &&
             !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         let closing = animate && disclosure == nil
-        content.update(keepDisclosureVisible: closing ? lastDisclosure : nil, animateDisclosure: animate)
+        content.update(keepDisclosureVisible: closing ? lastDisclosure : nil)
         lastDisclosure = disclosure
         let height = closing ? content.collapsedHeight : content.contentHeight
         guard height > 0 else { return }

@@ -3,7 +3,7 @@ import AppKit
 @MainActor
 final class PanelView: NSView {
     static let width: CGFloat = 350
-    private static let toolbarHeight: CGFloat = 48
+    private static let toolbarHeight: CGFloat = 52
     private static let dividerHeight: CGFloat = 1
 
     private let model: PanelModel
@@ -19,8 +19,8 @@ final class PanelView: NSView {
     private let detail = NSTextField(wrappingLabelWithString: "")
     private let moveText = NSTextField(labelWithString: "")
     private let permission = PanelActionButton()
-    private let evaluation = NSTextField(labelWithString: "")
-    private let engine = NSTextField(labelWithString: "Stockfish 19")
+    private let evaluation = EvaluationView()
+    private let engine = NSTextField(labelWithString: "Stockfish")
     private let continuation = NSTextField(wrappingLabelWithString: "")
     private let fen = PanelActionButton()
     private let manual = PanelActionButton()
@@ -31,7 +31,7 @@ final class PanelView: NSView {
     private let levelOptions = PlayLevel.all.map(PanelLevelOption.init(level:))
     private var line: NSView?
     private var advanced: NSView?
-    private var resultHeight: NSLayoutConstraint?
+    private static let resultHeight: CGFloat = 74
 
     init(model: PanelModel) {
         self.model = model
@@ -67,15 +67,15 @@ final class PanelView: NSView {
         if height > 0 { fittingHeight = height }
         return height
     }
-    var collapsedHeight: CGFloat { Self.toolbarHeight + Self.dividerHeight + (resultHeight?.constant ?? 66) }
+    var collapsedHeight: CGFloat { Self.toolbarHeight + Self.dividerHeight + (evaluation.isHidden ? 0 : EvaluationView.height) + Self.resultHeight }
 
-    func update(keepDisclosureVisible: PanelModel.Disclosure? = nil, animateDisclosure: Bool = false) {
+    func update(keepDisclosureVisible: PanelModel.Disclosure? = nil) {
         let hint = model.hint
         let disclosure = model.disclosure ?? keepDisclosureVisible
         let layout = Layout(disclosure: disclosure, hasHint: hint != nil,
                             detail: hint == nil ? model.statusDetail : "",
                             continuation: disclosure == .settings ? hint?.continuation ?? "" : "",
-                            displaysEvaluation: hint?.evaluation != nil && model.showEvaluation,
+                            displaysEvaluation: model.showEvaluation && model.analysisEnabled && (model.canAnalyze || model.evaluation != nil),
                             permissionNeeded: model.permissionNeeded, manualAvailable: model.manualSelectionAvailable,
                             automaticAvailable: model.manualSelectionAvailable && model.usingManualSelection,
                             fenAvailable: model.fenImportAvailable)
@@ -85,7 +85,7 @@ final class PanelView: NSView {
         }
         analysisSwitch.state = model.analysisEnabled ? .on : .off
         levelButton.update(level: model.playLevel, expanded: model.disclosure == .levels)
-        menuButton.setExpanded(model.disclosure == .settings, animated: animateDisclosure)
+        menuButton.setExpanded(model.disclosure == .settings)
         menuDivider.isHidden = disclosure == nil
         settings.isHidden = disclosure != .settings
         levelPicker.isHidden = disclosure != .levels
@@ -108,11 +108,10 @@ final class PanelView: NSView {
         detail.isHidden = hint != nil || model.statusDetail.isEmpty
         moveText.stringValue = hint?.move ?? ""
         moveText.isHidden = hint == nil
-        evaluation.stringValue = hint?.evaluation ?? ""
-        evaluation.isHidden = hint?.evaluation == nil || !model.showEvaluation
+        evaluation.isHidden = !layout.displaysEvaluation
+        evaluation.update(model.evaluation, pending: hint == nil)
         engine.isHidden = hint == nil
         permission.isHidden = !model.permissionNeeded || hint != nil
-        resultHeight?.constant = model.permissionNeeded ? 74 : 66
 
         continuation.stringValue = hint?.continuation ?? ""
         line?.isHidden = continuation.stringValue.isEmpty
@@ -129,6 +128,7 @@ final class PanelView: NSView {
         settings.edgeInsets = NSEdgeInsets(top: 12, left: 15, bottom: 13, right: 15)
         pinStack()
 
+        analysisSwitch.onColor = .systemBlue
         analysisSwitch.identifier = NSUserInterfaceItemIdentifier("autoAnalysis")
         analysisSwitch.setAccessibilityLabel("Auto analysis")
         action(analysisSwitch, #selector(toggleAnalysis))
@@ -141,10 +141,14 @@ final class PanelView: NSView {
         menuButton.heightAnchor.constraint(equalToConstant: 28).isActive = true
 
         let toolbar = row([label("♘", size: 23, weight: .medium),
-                           label("Auto analysis", size: 14, weight: .semibold),
-                           analysisSwitch, spacer(), levelButton, menuButton], height: Self.toolbarHeight)
+                           label("Auto analysis", size: 13, weight: .semibold),
+                           analysisSwitch, spacer(), levelButton, menuButton], height: Self.toolbarHeight, inset: 12)
+        toolbar.spacing = 7
         addRow(toolbar, to: stack)
         addRow(separator(), to: stack)
+
+        evaluation.heightAnchor.constraint(equalToConstant: EvaluationView.height).isActive = true
+        addRow(evaluation, to: stack)
 
         stateIcon.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 20, weight: .regular)
         stateIcon.contentTintColor = .black
@@ -153,13 +157,11 @@ final class PanelView: NSView {
         detail.maximumNumberOfLines = 2
         detail.textColor = .secondaryLabelColor
         detail.font = .systemFont(ofSize: 12)
-        moveText.font = .monospacedSystemFont(ofSize: 24, weight: .bold)
+        moveText.font = .systemFont(ofSize: 23, weight: .bold)
         let resultText = vertical([stateTitle, detail, moveText], spacing: 3)
         resultText.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        evaluation.font = .monospacedSystemFont(ofSize: 14, weight: .semibold)
         engine.font = .systemFont(ofSize: 11)
         engine.textColor = .secondaryLabelColor
-        let score = vertical([evaluation, engine], spacing: 4, alignment: .trailing)
         let permissionTitle: String
         if #available(macOS 15.2, *) {
             permissionTitle = "Choose window"
@@ -170,11 +172,8 @@ final class PanelView: NSView {
         configureButton(permission, title: permissionTitle, selector: #selector(allowCapture))
         permission.primary = true
         permission.setContentCompressionResistancePriority(.required, for: .horizontal)
-        let result = row([stateIcon, resultText, score, permission])
+        let result = row([stateIcon, resultText, engine, permission], height: Self.resultHeight)
         result.spacing = 4
-        let height = result.heightAnchor.constraint(equalToConstant: 66)
-        height.isActive = true
-        resultHeight = height
         addRow(result, to: stack)
 
         configureSeparator(menuDivider)
@@ -383,6 +382,7 @@ private final class PanelHintStylePicker: NSSegmentedControl {
 }
 
 private final class PanelSwitch: PanelButton {
+    var onColor = NSColor.black
     override var intrinsicContentSize: NSSize { NSSize(width: 38, height: 22) }
 
     override init(frame: NSRect) {
@@ -396,7 +396,7 @@ private final class PanelSwitch: PanelButton {
 
     override func draw(_ dirtyRect: NSRect) {
         let track = NSRect(x: (bounds.width - 36) / 2, y: (bounds.height - 19) / 2, width: 36, height: 19)
-        (state == .on ? NSColor.black : NSColor(white: 0.76, alpha: 1)).setFill()
+        (state == .on ? onColor : NSColor(white: 0.76, alpha: 1)).setFill()
         NSBezierPath(roundedRect: track, xRadius: 9.5, yRadius: 9.5).fill()
         NSColor.white.setFill()
         let x = state == .on ? track.maxX - 17 : track.minX + 2
