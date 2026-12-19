@@ -20,7 +20,7 @@ final class AnalysisCoordinator {
     private let capture = ScreenCapture()
     private let sharedWindow = SharedWindowCapture()
     private let overlay = BoardOverlay()
-    private let engine = Stockfish()
+    private let engine = GameAnalysis()
     private var boardSession = BoardSession()
     private var region: ScreenRegion?
     private var sourceWindow: DesktopWindow?
@@ -87,6 +87,24 @@ final class AnalysisCoordinator {
                 }
             }
             .store(in: &subscriptions)
+        model.$showEvaluation.removeDuplicates().dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] enabled in
+                guard let self else { return }
+                if !enabled && model.playLevel != .highest { model.evaluationPending = true }
+                engine.setEvaluationEnabled(enabled)
+            }
+            .store(in: &subscriptions)
+        engine.onScore = { [weak self] id, score in
+            guard let self, model.analysisEnabled,
+                  let position = searchPosition(id), let sourceWindow, isForeground(sourceWindow) else { return }
+            let evaluation = PositionEvaluation(score, turn: position.turn)
+            if model.evaluation != evaluation { model.evaluation = evaluation }
+            if model.evaluationPending { model.evaluationPending = false }
+        }
+        engine.onEvaluationError = { message in
+            Diagnostics.engine.error("Evaluation unavailable: \(message)")
+        }
         engine.onLine = { [weak self] id, result in self?.received(id, result) }
         engine.onBestMove = { [weak self] id, move, result in self?.finished(id, move, result) }
         engine.onError = { [weak self] message in self?.engineFailed(message) }
@@ -239,7 +257,8 @@ final class AnalysisCoordinator {
                 status("Display unavailable", "Checking the display connection…", available: false)
             }
         }
-        return region == nil ? 330_000_000 : 160_000_000
+        if confirmation.awaitingSecondSample { return 45_000_000 }
+        return region == nil ? 330_000_000 : 100_000_000
     }
 
     private func showCaptureStatus(_ title: String, _ detail: String) {
@@ -371,7 +390,8 @@ final class AnalysisCoordinator {
                                     observedAt: observedAt)
         candidateObservedAt = nil
         hintInterval = Diagnostics.performance.beginInterval("First hint")
-        engine.analyze(SearchRequest(id: id, base: base, moves: tracker.moves, level: level))
+        engine.analyze(SearchRequest(id: id, base: base, moves: tracker.moves, level: level),
+                       showEvaluation: model.showEvaluation)
     }
 
     private func analysisToggled(_ enabled: Bool) {
@@ -392,15 +412,13 @@ final class AnalysisCoordinator {
               result.depth >= bestDepth, (result.depth >= 8 || bestMove != nil),
               current.playing(move) != nil else { return }
         bestDepth = result.depth
-        present(move, evaluation: result.score,
-                continuation: continuation(result.line, from: current))
+        present(move, continuation: continuation(result.line, from: current))
     }
 
     private func finished(_ id: UUID, _ move: Move?, _ result: EngineOutput?) {
         guard let current = searchPosition(id),
               let move, current.playing(move) != nil, bestMove != move else { return }
-        present(move, evaluation: result?.score,
-                continuation: continuation(result?.line ?? [move], from: current))
+        present(move, continuation: continuation(result?.line ?? [move], from: current))
     }
 
     private func continuation(_ line: [Move], from position: Position) -> String {
@@ -424,7 +442,7 @@ final class AnalysisCoordinator {
         return search.position
     }
 
-    private func present(_ move: Move, evaluation: EngineOutput.Score?, continuation: String) {
+    private func present(_ move: Move, continuation: String) {
         guard model.analysisEnabled, let current, boardSession.bottom != nil, let region, let sourceWindow,
               isForeground(sourceWindow) else { return }
         if bestMove == nil {
@@ -437,10 +455,6 @@ final class AnalysisCoordinator {
             endHintInterval(shown: true)
         }
         status(current.turn == .white ? "White to move" : "Black to move", "", available: true)
-        if let evaluation {
-            let score = PositionEvaluation(evaluation, turn: current.turn)
-            if model.evaluation != score { model.evaluation = score }
-        }
         let hint = DisplayedHint(move: move.display, continuation: continuation)
         if model.hint != hint { model.hint = hint }
         bestMove = move
@@ -451,6 +465,7 @@ final class AnalysisCoordinator {
         endHintInterval(shown: false)
         activeSearch = nil
         bestMove = nil
+        if !model.evaluationPending { model.evaluationPending = true }
         bestDepth = 0
         formattedContinuation = nil
         if model.hint != nil { model.hint = nil }

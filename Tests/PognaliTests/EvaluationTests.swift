@@ -30,15 +30,21 @@ final class EvaluationTests: XCTestCase {
         let height = panel.contentHeight
         XCTAssertEqual(height, panel.collapsedHeight)
         model.evaluation = PositionEvaluation(.centipawns(42), turn: .white)
+        model.evaluationPending = false
+        panel.update()
+        let stack = try XCTUnwrap(panel.subviews.first as? NSStackView)
+        let evaluation = try XCTUnwrap(stack.arrangedSubviews.compactMap { $0 as? EvaluationView }.first)
+        XCTAssertTrue(evaluation.accessibilityLabel()?.contains("White slightly better") == true)
         model.hint = DisplayedHint(move: "g1 → f3", continuation: "")
         panel.update()
         XCTAssertEqual(panel.contentHeight, height)
+        model.evaluationPending = true
+        panel.update()
+        XCTAssertTrue(evaluation.accessibilityLabel()?.contains("Last evaluation") == true)
         model.hint = nil
         model.canAnalyze = false
         panel.update()
         XCTAssertEqual(panel.contentHeight, height)
-        let stack = try XCTUnwrap(panel.subviews.first as? NSStackView)
-        let evaluation = try XCTUnwrap(stack.arrangedSubviews.compactMap { $0 as? EvaluationView }.first)
         XCTAssertTrue(evaluation.accessibilityLabel()?.contains("Last evaluation") == true)
         model.showEvaluation = false
         panel.update()

@@ -198,7 +198,7 @@ final class Stockfish {
 
         let reader = EngineOutputReader()
         let (events, continuation) = AsyncThrowingStream<EngineEvent, Error>
-            .makeStream(bufferingPolicy: .bufferingOldest(128))
+            .makeStream(bufferingPolicy: .bufferingOldest(512))
         output.fileHandleForReading.readabilityHandler = { handle in
             reader.read(handle, into: continuation)
         }
