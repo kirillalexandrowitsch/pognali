@@ -108,7 +108,7 @@ final class SharedWindowCapture: NSObject, SCContentSharingPickerObserver, SCStr
         config.width = Int(width)
         config.height = Int(height)
         config.captureResolution = .best
-        config.minimumFrameInterval = CMTime(value: 1, timescale: 5)
+        config.minimumFrameInterval = CMTime(value: 1, timescale: 12)
         config.queueDepth = 3
         config.showsCursor = false
         config.pixelFormat = kCVPixelFormatType_32BGRA
