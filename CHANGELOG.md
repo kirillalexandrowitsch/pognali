@@ -4,6 +4,12 @@ See the Git history for versions up to and including 0.1.19.
 
 ## [Unreleased]
 
+## [0.6.0] — 2026-12-19
+
+### Added
+
+- The evaluation bar updates smoothly at full Stockfish strength while hints stay at your selected level.
+
 ## [0.5.2] — 2026-12-18
 
 ### Changed
