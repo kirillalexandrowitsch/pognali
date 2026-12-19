@@ -273,6 +273,74 @@ final class StockfishTests: XCTestCase {
                                                          stop: .milliseconds(400), search: .seconds(2)))
     }
 
+    @MainActor
+    func testLevelFiveHintCannotReplaceFullStrengthMateScore() async throws {
+        let fixture = try makeEngine(responses: """
+          uci) echo uciok ;;
+          isready) echo readyok ;;
+          'setoption name Skill Level value '*) skill="${command##* }" ;;
+          'go movetime 2500')
+            [ "$skill" = 20 ] || exit 1
+            echo 'info depth 3 score mate 1 pv g4g7'
+            echo 'bestmove g4g7' ;;
+          'go movetime 500')
+            [ "$skill" = 5 ] || exit 1
+            echo 'info depth 12 score cp 5 pv f6f7'
+            echo 'bestmove f6f7' ;;
+        """)
+        defer { try? FileManager.default.removeItem(at: fixture.deletingLastPathComponent()) }
+        let analysis = GameAnalysis(executable: fixture)
+        defer { analysis.close() }
+        let mate = expectation(description: "Full strength mate")
+        let hint = expectation(description: "Level five move")
+        let position = try XCTUnwrap(Position(fen: "8/7k/5K2/8/6Q1/8/8/8 w - - 0 1"))
+        let request = SearchRequest(id: UUID(), base: position, moves: [], level: try XCTUnwrap(PlayLevel(rawValue: 5)))
+        var seen = false
+        analysis.onScore = { id, score in
+            XCTAssertEqual(id, request.id)
+            XCTAssertEqual(score, .mate(1))
+            if !seen { seen = true; mate.fulfill() }
+        }
+        analysis.onLine = { _, _ in XCTFail("Evaluation moves must not reach the overlay") }
+        analysis.onBestMove = { id, move, _ in
+            XCTAssertEqual(id, request.id)
+            XCTAssertEqual(move?.uci, "f6f7")
+            hint.fulfill()
+        }
+        analysis.analyze(request)
+        await fulfillment(of: [mate, hint], timeout: 5)
+    }
+
+    @MainActor
+    func testRealFullStrengthEvaluationTracksMateAcrossMoves() async throws {
+        guard let path = ProcessInfo.processInfo.environment["POGNALI_TEST_STOCKFISH"] else {
+            throw XCTSkip("Set POGNALI_TEST_STOCKFISH to Stockfish 19")
+        }
+        let analysis = GameAnalysis(executable: URL(fileURLWithPath: path))
+        defer { analysis.close() }
+        let base = try XCTUnwrap(Position(fen: "7k/8/5K2/5Q2/8/8/8/8 w - - 0 1"))
+        let moves = try ["f5g4", "h8h7"].map { try XCTUnwrap(Move(uci: $0[...])) }
+        let level = try XCTUnwrap(PlayLevel(rawValue: 5))
+        analysis.onError = { XCTFail($0) }
+        analysis.onEvaluationError = { XCTFail($0) }
+        for (index, distance) in [2, -1, 1].enumerated() {
+            let id = UUID()
+            let evaluated = expectation(description: "Mate at ply \(index)")
+            var found = false
+            let start = ContinuousClock.now
+            analysis.onScore = { search, score in
+                XCTAssertEqual(search, id)
+                if !found, score == .mate(distance) {
+                    print("Mate at ply \(index) after \(start.duration(to: .now))")
+                    found = true
+                    evaluated.fulfill()
+                }
+            }
+            analysis.analyze(SearchRequest(id: id, base: base, moves: Array(moves.prefix(index)), level: level))
+            await fulfillment(of: [evaluated], timeout: 5)
+        }
+    }
+
     private func makeEngine(responses: String) throws -> URL {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)

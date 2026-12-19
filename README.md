@@ -9,7 +9,7 @@ A local chess assistant for Apple Silicon and macOS 14 or later. The white panel
 3. Open a Chess.com analysis board, broadcast, or practice game against a bot. Use the green board and standard Neo pieces. Keep the entire board visible on a built-in or connected display.
 4. Turn on **Auto analysis**. The recommendation updates for the side to move, including when you start the assistant partway through a game.
 
-The panel stays above other windows, including in full-screen Spaces. In Settings, use **Hint style** to switch between squares and arrows. Squares are the default. With **Show evaluation** enabled, the bar keeps the last score visible while Stockfish analyzes the next move. Positive scores favor White and negative scores favor Black. You can also change the panel transparency, select the board area, or resume automatic detection.
+The panel stays above other windows, including in full-screen Spaces. In Settings, use **Hint style** to switch between squares and arrows. Squares are the default. With **Show evaluation** enabled, the bar uses Stockfish 20 regardless of the hint level. It labels the previous score as **Last evaluation** until the new score arrives. Below level 20 a separate Stockfish process evaluates the position while the selected level chooses the hint. Positive scores favor White and negative scores favor Black. You can also change the panel transparency, select the board area, or resume automatic detection.
 
 Pognali keeps its panel, board hints, and board area selector visible on your display while hiding them from macOS screenshots and screen recordings. Capture behavior can vary with the macOS version and recording software.
 

@@ -22,6 +22,7 @@ final class PanelModel: ObservableObject {
     @Published var statusDetail = ""
     @Published var canAnalyze = false
     @Published var analysisEnabled = false
+    @Published var evaluationPending = true
     @Published var evaluation: PositionEvaluation?
     @Published var hint: DisplayedHint?
     @Published var disclosure: Disclosure?

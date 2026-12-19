@@ -113,7 +113,7 @@ final class PanelView: NSView {
         moveText.stringValue = hint?.move ?? ""
         moveText.isHidden = hint == nil
         evaluation.isHidden = !layout.displaysEvaluation
-        evaluation.update(model.evaluation, pending: hint == nil)
+        evaluation.update(model.evaluation, pending: model.evaluationPending)
         engine.isHidden = hint == nil
         permission.isHidden = !model.permissionNeeded || hint != nil
 

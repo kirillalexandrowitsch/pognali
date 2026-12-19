@@ -34,10 +34,38 @@ final class EvaluationView: NSView {
     static let height: CGFloat = 87
     private var score: PositionEvaluation?
     private var title = ""
+    private var displayedShare: CGFloat = 0.5
+    private var animation: Task<Void, Never>?
+
+    private func moveBar(to target: CGFloat, animated: Bool) {
+        animation?.cancel()
+        guard animated, window?.isVisible == true, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+              abs(target - displayedShare) * bounds.width > 1 else {
+            displayedShare = target
+            return
+        }
+        // Retarget from the visible boundary when a deeper search changes the score.
+        let start = displayedShare
+        let began = CACurrentMediaTime()
+        animation = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self else { return }
+                let progress = min(1, (CACurrentMediaTime() - began) / 0.15)
+                let remaining = 1 - progress
+                displayedShare = target + (start - target) * remaining * remaining
+                needsDisplay = true
+                if progress >= 1 { return }
+                try? await Task.sleep(for: .milliseconds(16))
+            }
+        }
+    }
 
     func update(_ score: PositionEvaluation?, pending: Bool) {
         let title = score.map { pending ? "Last evaluation" : $0.title } ?? "Evaluating…"
         guard self.score != score || self.title != title else { return }
+        if score?.whiteShare != self.score?.whiteShare {
+            moveBar(to: score?.whiteShare ?? 0.5, animated: self.score != nil && score != nil)
+        }
         self.score = score
         self.title = title
         setAccessibilityElement(true)
@@ -71,7 +99,7 @@ final class EvaluationView: NSView {
         NSColor.white.setFill()
         bar.fill()
         ink.setFill()
-        bar.divided(atDistance: bar.width * share, from: .minXEdge).remainder.fill()
+        bar.divided(atDistance: bar.width * displayedShare, from: .minXEdge).remainder.fill()
         NSGraphicsContext.restoreGraphicsState()
         NSColor.black.withAlphaComponent(0.2).setStroke()
         shape.stroke()
